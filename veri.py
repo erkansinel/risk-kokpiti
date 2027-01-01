@@ -160,6 +160,9 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                 if k.tip in ("tutar", "gun") and v < 0:
                     sorun = f"{excel_satir}. satır: '{k.ad}' negatif olamaz"
                     break
+                if k.ad == "Ödeme Günü" and v < 1:
+                    sorun = f"{excel_satir}. satır: '{k.ad}' 1–31 arasında olmalı"
+                    break
             elif k.tip == "evet_hayir":
                 v = "Evet" if str(v).strip().lower() in EVET else "Hayır"
             elif k.tip == "liste":

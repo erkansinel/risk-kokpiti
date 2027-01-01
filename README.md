@@ -30,7 +30,7 @@ Uygulama önce kendi klasöründeki `Likidite_Sablonu.xlsx` dosyasını açar. D
 - **Yeni satış:** Aylık tahmin ayın günlerine eşit dağıtılır. Belirsizlik payı piyasa şokuyla birlikte hareket eder.
 - **Tedarikçi:** Varsayılan olarak vadesinde ödenir. İyimser mod seçilirse maksimum erteleme süresinin sonunda ödenir. Kritik tedarikçi ve verilen çek hiçbir zaman ertelenmez.
 - **Kredi ve leasing:** Ödeme planına göre işler. Yenilenebilir krediler belirtilen ihtimalle yenilenir; yenilenince sadece faiz ödenir. Kriz senaryolarında yenilenme ihtimali düşer.
-- **Kur:** USD ve EUR, TL'deki ortak bir değer kaybı yolunu izler. Döviz hesapların TL karşılığı da bu yola göre değişir.
+- **Kur:** USD ve EUR, TL'deki ortak bir değer kaybı yolunu izler. Elde kalan döviz mevduatının TL karşılığı da bu yola göre değişir: döviz ödemeleri önce mevduattan yapılır, TL yetmediğinde döviz bozdurulur. Döviz tahsilatları alındığı gün TL'ye çevrilmiş sayılır.
 - **Kaynak kullanımı:** Bakiye tamponun altına düşünce sırasıyla kullanılır:
   1. Kredi limitleri, en düşük faizliden başlayarak. Kriz senaryolarında limit kesilebilir.
   2. Yönetim aksiyonları, öncelik sırasına göre, gerçekleşme ihtimaliyle ve tek seferde tamamı.

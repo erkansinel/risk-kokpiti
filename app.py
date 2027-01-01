@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import veri as V
-from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, simule_et
+from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, segment_korelasyonu, simule_et
 from sablon import sablon_olustur
 from stil import C, CSS, FONT, KATEGORI_RENK
 
@@ -98,6 +98,10 @@ with st.container(key="kontrol"):
                               help="Müşterilerin krizde birlikte gecikme / ödememe eğilimi. 0 = bağımsız.")
             rho_s = st.slider("Segment içi ek korelasyon", 0.0, 0.5, 0.20, 0.05,
                               help="Aynı segmentteki müşterilerin ek ortak riski.")
+            rho_s_uygulanan = segment_korelasyonu(rho_m, rho_s)
+            if rho_s_uygulanan < rho_s - 1e-9:
+                st.warning(f"Piyasa + segment korelasyonu en fazla 0,95 olabilir. Modelde segment için "
+                           f"{rho_s_uygulanan:.2f} uygulanıyor.".replace("0.", "0,"))
             kur_artis = st.slider("Yıllık beklenen kur artışı (%)", 0, 100, 25, 5) / 100
             kur_vol = st.slider("Yıllık kur oynaklığı (%)", 0, 60, 15, 5) / 100
     with c5:

@@ -8,6 +8,8 @@ Rastgelelik kaynakları
 * Kalem bazlı (idiyosenkratik) şok.
   Tek faktörlü Gauss kopulası: X = √ρm·Zm + √ρs·Zs + √(1−ρm−ρs)·ε ; olay gerçekleşir ⇔ X < Φ⁻¹(p).
 * Kur: USD/TRY ve EUR/TRY ortak bir TL değer kaybı yolu izler (geometrik Brown hareketi).
+  Yalnızca elde kalan döviz mevduatı yeniden değerlenir: döviz ödemeleri önce mevduattan
+  yapılır, TL yetmediğinde döviz o günün kuruyla bozdurulur.
 
 Kaynak kullanımı (finansman sırası)
 -----------------------------------
@@ -72,6 +74,12 @@ class Sonuc:
     aksiyonsuz_kaynak_var: bool = field(default=False)
 
 
+def segment_korelasyonu(rho_piyasa: float, rho_segment: float) -> float:
+    """Modelde uygulanan segment korelasyonu: piyasa + segment toplamı 0,95'i geçemez."""
+    rho_m = float(np.clip(rho_piyasa, 0, 0.95))
+    return float(np.clip(rho_segment, 0, 0.95 - rho_m))
+
+
 def aylik_odeme_gunleri(bas: date, odeme_gunu: int, gun_sayisi: int):
     """Ayın X. günündeki ödemelerin gün indeksleri. Ay kısaysa ayın son günü."""
     bitis = bas + timedelta(days=gun_sayisi - 1)
@@ -105,7 +113,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
         return (t - bas).days
 
     rho_m = float(np.clip(a.rho_piyasa, 0, 0.95))
-    rho_s = float(np.clip(a.rho_segment, 0, 0.95 - rho_m))
+    rho_s = segment_korelasyonu(a.rho_piyasa, a.rho_segment)
     sm, ss, se = np.sqrt(rho_m), np.sqrt(rho_s), np.sqrt(max(1 - rho_m - rho_s, 0))
     se_m = np.sqrt(1 - rho_m)
     Zm = rng.standard_normal(n)
@@ -130,10 +138,16 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
     toplam = np.zeros((n, G))
     kat = {k: np.zeros(G) for k in AKIS_KATEGORILERI + [KAT_KUR] + KAYNAK_KATEGORILERI}
 
-    def ekle_sabit(k, d, vek):
+    doviz_cikis = {p: np.zeros((n, G)) for p in kurlar}  # döviz cinsinden ödemeler
+
+    def ekle_cikis(k, d, tutar, para):
+        """Sabit günde ödeme; tutar kendi para biriminde (sayı veya (n,) vektör)."""
         if 0 <= d < G:
+            vek = -tutar * kur_gun(para, d)
             toplam[:, d] += vek
             kat[k][d] += vek.sum()
+            if para != "TRY":
+                doviz_cikis[para][:, d] += tutar
 
     def ekle_degisken(k, gunler, vek, maske):
         m = maske & (gunler < G)
@@ -142,16 +156,16 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
 
     # ---------------- Başlangıç nakdi (döviz hesaplar kurla yeniden değerlenir) ----------------
     banka = T["1_Banka_ve_Kasa"]
-    baz = np.zeros((n, G))
+    try_nakit = 0.0
+    mevduat = {p: 0.0 for p in kurlar}  # döviz mevduatı, kendi para biriminde
     baslangic_nakdi = 0.0
     for _, r in banka.iterrows():
         tutar = max(r["Bakiye"] - (r["Bloke Tutar"] or 0), 0)
         if r["Para Birimi"] == "TRY":
-            baz += tutar
+            try_nakit += tutar
         else:
-            baz += tutar * kurlar[r["Para Birimi"]]
+            mevduat[r["Para Birimi"]] += tutar
         baslangic_nakdi += tutar * (v.kur(r["Para Birimi"]) or 0)
-    kat[KAT_KUR][1:] = np.diff(baz, axis=1).sum(axis=0)
 
     # ---------------- Müşteri alacakları ----------------
     al = T["2_Musteri_Alacaklari"]
@@ -196,7 +210,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
             d += int(r["Maks. Erteleme (Gün)"])
         d = max(d, 0)
         if d < G:
-            ekle_sabit(KAT_TEDARIK, d, -r["Tutar"] * kur_gun(r["Para Birimi"], d))
+            ekle_cikis(KAT_TEDARIK, d, r["Tutar"], r["Para Birimi"])
 
     # ---------------- Sabit giderler ----------------
     for _, r in T["4_Sabit_Giderler"].iterrows():
@@ -209,7 +223,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
             tutar = r["Aylık Tutar"]
             if r["Artış Tarihi"] and tarih >= r["Artış Tarihi"]:
                 tutar *= 1 + r["Artış Oranı (%)"] / 100
-            ekle_sabit(KAT_GIDER, d, -tutar * kur_gun(r["Para Birimi"], d))
+            ekle_cikis(KAT_GIDER, d, tutar, r["Para Birimi"])
 
     # ---------------- Kredi / leasing ödemeleri ----------------
     for _, r in T["5_Finansman_Odemeleri"].iterrows():
@@ -220,14 +234,32 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
         if r["Yenilenebilir"] == "Evet" and r["Yenilenme İhtimali (%)"] > 0:
             yenilendi = (sm * Zm + se_m * rng.standard_normal(n)) < _esik(r["Yenilenme İhtimali (%)"] / 100)
             cikis = np.where(yenilendi, r["Faiz"], cikis)
-        ekle_sabit(KAT_FINANSMAN, d, -cikis * kur_gun(r["Para Birimi"], d))
+        ekle_cikis(KAT_FINANSMAN, d, cikis, r["Para Birimi"])
 
     # ---------------- Diğer çıkışlar ----------------
     for _, r in T["9_Diger_Cikislar"].iterrows():
         d = max(gi(r["Tarih"]), 0)
-        ekle_sabit(KAT_DIGER, d, -r["Tutar"] * kur_gun(r["Para Birimi"], d))
+        ekle_cikis(KAT_DIGER, d, r["Tutar"], r["Para Birimi"])
 
-    bakiye_ham = baz + np.cumsum(toplam, axis=1)
+    # ---------------- Bakiye ve döviz mevduatının değerlemesi ----------------
+    elde = {p: np.full(n, mevduat[p]) for p in kurlar}  # henüz harcanmamış / bozdurulmamış döviz
+    bakiye_ham = np.zeros((n, G))
+    onceki = np.full(n, try_nakit + sum(mevduat[p] * (v.kur(p) or 0) for p in kurlar))
+    for d in range(G):
+        fark = np.zeros(n)
+        if d:
+            for p in kurlar:
+                fark += elde[p] * (kurlar[p][:, d] - kurlar[p][:, d - 1])
+        kat[KAT_KUR][d] = fark.sum()
+        onceki = onceki + fark + toplam[:, d]
+        bakiye_ham[:, d] = onceki
+        for p in kurlar:
+            elde[p] = np.maximum(elde[p] - doviz_cikis[p][:, d], 0)
+        # TL yetmiyorsa (döviz değeri toplam bakiyeyi aşıyorsa) aradaki döviz bozdurulur
+        deger = sum(elde[p] * kurlar[p][:, d] for p in kurlar)
+        oran_kalan = np.clip(np.divide(np.maximum(onceki, 0), deger, out=np.ones(n), where=deger > 0), 0, 1)
+        for p in kurlar:
+            elde[p] = elde[p] * oran_kalan
     tampon = float(v.parametre.get("Minimum Nakit Tamponu (TRY)") or 0)
     finansman_ihtiyaci = np.maximum(tampon - bakiye_ham.min(axis=1), 0)
 
