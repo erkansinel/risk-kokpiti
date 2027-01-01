@@ -17,7 +17,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import veri as V
-from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, alarm_seviyesi, hata_payi, segment_korelasyonu, simule_et, sinir_testleri
+from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, alarm_seviyesi, eksik_satis_aylari, hata_payi, segment_korelasyonu, simule_et, sinir_testleri
 from sablon import ORNEK_UNVAN, sablon_olustur
 from stil import C, CSS, FONT, KATEGORI_RENK
 
@@ -254,16 +254,13 @@ def tarih_str(i):
     return f"{t.day} {AYLAR[t.month - 1]}"
 
 
-# Uygulama düzeyinde ek veri kontrolü: satış tahmini projeksiyonu kapsıyor mu?
+# Uygulama düzeyinde ek veri kontrolü: satış tahmini projeksiyonun her ayını kapsıyor mu?
 bulgular = list(v.bulgular)
-satis = v.tablolar["8_Satis_Tahmini"]
-son_tarih = bas + timedelta(days=gun - 1)
-if len(satis):
-    son_ay = max(satis["Ay"])
-    if (son_ay.year, son_ay.month) < (son_tarih.year, son_tarih.month):
-        bulgular.append(V.Bulgu("uyari", "8_Satis_Tahmini",
-                                f"Satış tahmini {AYLAR[son_ay.month-1]} {son_ay.year} ayında bitiyor, projeksiyon "
-                                f"{son_tarih:%d.%m.%Y} tarihine kadar. Sonraki aylarda yeni satış sıfır kabul ediliyor."))
+eksik_aylar = ", ".join(f"{AYLAR[t.month - 1]} {t.year}" for t in eksik_satis_aylari(v, gun))
+eksik_satis_notu = (f"Satış tahmini şu aylar için girilmemiş: {eksik_aylar}. Bu aylarda yeni satış tahsilatı "
+                    "sıfır kabul ediliyor.") if eksik_aylar else ""
+if eksik_satis_notu:
+    bulgular.append(V.Bulgu("uyari", "8_Satis_Tahmini", eksik_satis_notu))
 
 # ============================================================
 # Metrikler
@@ -372,7 +369,9 @@ else:
               "Girilen veriler ve aşağıdaki varsayımlar altında bakiye eksiye düşmüyor (günlük %5 çizgisi). ")
              + f"Dönem sonu medyan beklentisi <b>{tl(kapanis)} ₺</b>. Bu bir güvence değildir.")
 st.markdown(f"<section class='karar' style='--tc:{renk}'><div class='seviye'>{etiket} · {risk_etiket.lower()}</div>"
-            f"<h2>{baslik}</h2><p>{metin}</p></section>", unsafe_allow_html=True)
+            f"<h2>{baslik}</h2><p>{metin}</p>"
+            + (f"<p class='eksik-satis'><b>Eksik satış tahmini:</b> {eksik_satis_notu}</p>" if eksik_satis_notu else "")
+            + "</section>", unsafe_allow_html=True)
 
 
 # ============================================================

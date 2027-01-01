@@ -29,7 +29,12 @@ Uygulama `C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx` dosy
 - **Sonuç üretilmez:** herhangi bir sayfada hatalı satır (zorunlu alan boş, okunamayan sayı veya tarih, negatif değer, desteklenmeyen para birimi), boş veya okunamayan analiz tarihi, negatif veya okunamayan nakit tamponu ya da kuru eksik döviz kalemi varsa. Ekran sayfayı, satırı, alanı ve düzeltmeyi gösterir. Tamamen boş satırlar ve boş bırakılan isteğe bağlı alanlar hata değildir. Uyarılar hesabı durdurmaz.
 - Tarihler Excel tarih hücresi, GG.AA.YYYY veya YYYY-AA-GG olmalıdır; biçimlenmemiş sayı tarih sayılmaz.
 - Negatif yüzde, sonsuz sayı, 1'den küçük ödeme günü ve -100'den küçük artış oranı da **hata** sayılır.
-- Anlaşılamayan Evet/Hayır değeri "Hayır" kabul edilir ve **uyarı** verir.
+- Anlaşılamayan Evet/Hayır değeri "Hayır" kabul edilir ve **uyarı** verir. Tek istisna **Kritik Tedarikçi**: anlaşılamazsa "Evet" sayılır, ödeme ertelenmez.
+- Listeler büyük/küçük harf, Türkçe İ/ı, aksan ve boşluk farkı gözetmeden eşleşir (`VERİLEN ÇEK` = `Verilen Çek`). Tedarikçi sayfasında içinde "çek" geçen ödeme aracı verilen çek sayılır ve ertelenmez.
+- **Ödeme Günü** 1–31 arasında tam sayı olmalıdır; 31, kısa ayda son güne düşer. **Bloke Tutar** bakiyeyi aşarsa **hata** verilir.
+- Metin olarak yazılmış `760,000` veya `1,250,000` gibi tutarlar belirsizdir ve **hata** verir (`760.000`, `760000`, `760,00` okunur). Kur ve yüzde alanlarında virgül ondalıktır.
+- Aynı karşı taraf ve boş olmayan belge numarası alacak veya borç sayfasında tekrarlanırsa satır numaralarıyla **uyarı** verilir; satırlar silinmez.
+- Satış tahmini projeksiyonun bir ayını (başta, arada veya sonda) kapsamıyorsa eksik aylar ana kararın altında yazılır; o aylarda yeni satış sıfırdır. Kontrol ay düzeyindedir, para birimi ayrımı yapmaz.
 - Analiz tarihinden önceki aylara ait satış tahmini hesaba katılmaz (uyarı). Geçmiş tarihli alacak, borç ve çıkışlar ilk günlere yerleştirilir (bilgi).
 
 Ekranda veri notları, **Kritik belirsizlikler** kutusu ve **Bir varsayım hiç tutmazsa ne olur?** tablosu görünür. Tablo uç durum testidir (`motor.sinir_testleri`), tahmin değildir.
@@ -38,7 +43,7 @@ Ekranda veri notları, **Kritik belirsizlikler** kutusu ve **Bir varsayım hiç 
 Kırmızı: kaynaklarla temerrüt %50 ve üzeri (kaynaksız modda medyan eksiye düşüyor). Yeşil için kaynaklarla temerrüt %10'un altında olmalı ve finansman ihtiyacı sıfır olmalı (kaynaksız modda temerrüt %5'i geçmemeli ve günlük %5 çizgisi eksiye inmemeli). Diğer durumlar sarı.
 
 ## Modelin varsayımları
-- **Müşteri tahsilatı:** Her fatura kendi ihtimaliyle tahsil edilir. Gecikme süresi, girilen ortalama ve belirsizlik değerine göre senaryodan senaryoya değişir. Kötü bir piyasa senaryosunda bütün müşteriler birlikte daha az ve daha geç öder (piyasa korelasyonu). Aynı segmentteki müşteriler ayrıca birlikte hareket eder. Kısmi tahsilat yoktur: fatura ya tamamen ödenir ya hiç ödenmez.
+- **Müşteri tahsilatı:** Her fatura kendi ihtimaliyle tahsil edilir. Gecikme süresi, girilen ortalama ve belirsizlik değerine göre senaryodan senaryoya değişir. Kötü bir piyasa senaryosunda bütün müşteriler birlikte daha az ve daha geç öder; yeni satış ve kredi yenileme azalır, limit kesilmesi artar (piyasa korelasyonu). Girilen ihtimaller senaryoların tamamındaki ortalamayı korur. Aynı segmentteki müşteriler ayrıca birlikte hareket eder. Kısmi tahsilat yoktur: fatura ya tamamen ödenir ya hiç ödenmez.
 - **Yeni satış:** Aylık tahmin ayın günlerine eşit dağıtılır. Belirsizlik payı piyasa şokuyla birlikte hareket eder.
 - **Tedarikçi:** Varsayılan olarak vadesinde ödenir. İyimser mod seçilirse maksimum erteleme süresinin sonunda ödenir. Kritik tedarikçi ve verilen çek hiçbir zaman ertelenmez.
 - **Kredi ve leasing:** Ödeme planına göre işler. Yenilenebilir krediler belirtilen ihtimalle yenilenir; yenilenince sadece faiz ödenir. Kriz senaryolarında yenilenme ihtimali düşer.

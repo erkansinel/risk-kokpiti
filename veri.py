@@ -5,6 +5,7 @@ Her "hata" bulgusu sayfa / satır / alan ve düzeltme yönergesiyle raporlanır 
 """
 import io
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -13,8 +14,17 @@ import pandas as pd
 
 from sema import PARA_BIRIMLERI, PARAMETRE_SAYFASI, PARAMETRELER, SAYFALAR
 
-EVET = {"evet", "e", "yes", "y", "1", "true", "doğru", "x"}
-HAYIR = {"hayır", "hayir", "h", "no", "n", "0", "false", "yanlış"}
+
+def _sadelestir(metin):
+    """Eşleştirme anahtarı: büyük/küçük harf, Türkçe İ/ı ve aksan farkları ile boşluklar yok sayılır.
+    "VERİLEN  ÇEK", "Verilen Çek" ve "verilen cek" aynı anahtarı verir."""
+    s = str(metin).replace("İ", "i").replace("I", "i").replace("ı", "i").casefold()
+    s = unicodedata.normalize("NFKD", s)
+    return re.sub(r"[\s\u200b\ufeff]+", "", "".join(c for c in s if not unicodedata.combining(c)))
+
+
+EVET = {_sadelestir(x) for x in ("evet", "e", "yes", "y", "1", "true", "doğru", "x")}
+HAYIR = {_sadelestir(x) for x in ("hayır", "h", "no", "n", "0", "false", "yanlış")}
 
 
 @dataclass
@@ -86,11 +96,15 @@ def _tarih(v):
 
 def _sayi(v, binlik=False):
     """binlik=True (tutarlar): "760.000" ve "1.250.000" içindeki noktalar binlik ayracıdır.
-    Kur ve yüzde gibi alanlarda "51.650" ondalık kalır."""
+    Kur ve yüzde gibi alanlarda "51.650" ondalık kalır.
+    binlik=True iken "760,000" veya "1,250,000" "BELIRSIZ" döner: virgül Türkçede ondalık, İngilizcede
+    binlik ayracıdır ve yanlış seçim tutarı 1000 kat değiştirir."""
     if _bos(v):
         return None
     if isinstance(v, str):  # "1.250.000,50" veya "1,250,000.50"
-        s = v.strip().replace("%", "").replace("₺", "").replace(" ", "")
+        s = re.sub(r"\s+", "", v.replace("%", "").replace("₺", ""))
+        if binlik and re.fullmatch(r"[+-]?[1-9]\d{0,2}(,\d{3})+", s):
+            return "BELIRSIZ"
         if binlik and re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", s):
             s = s.replace(".", "")
         if "," in s and "." in s:
@@ -132,6 +146,15 @@ def _duzeltme(kolon):
     return "Sıfır veya pozitif bir sayı yazın (ör. 1.250.000,50)."
 
 
+def _belirsiz_mesaji(ham):
+    metin = str(ham).strip()
+    return f"değeri '{metin}' belirsiz: virgülün ondalık mı binlik ayracı mı olduğu anlaşılamıyor"
+
+
+BELIRSIZ_DUZELTME = ("Hücreye sayı olarak yazın. Metin kalacaksa binlik için nokta (760.000) veya ayraçsız "
+                     "(760000), ondalık için iki hane (760,00) kullanın.")
+
+
 def _parametreleri_oku(xls, bulgular):
     if PARAMETRE_SAYFASI not in xls.sheet_names:
         raise SablonHatasi(f"'{PARAMETRE_SAYFASI}' sayfası bulunamadı.")
@@ -160,6 +183,10 @@ def _parametreleri_oku(xls, bulgular):
             # o dövizde kalem varsa _capraz_kontroller hata verip durdurur
             bulgular.append(Bulgu("uyari", PARAMETRE_SAYFASI,
                                   f"'{ad}' okunamadı veya sıfırdan büyük değil; kur girilmemiş sayıldı."))
+            v = None
+        elif v == "BELIRSIZ":
+            bulgular.append(Bulgu("hata", PARAMETRE_SAYFASI, f"'{ad}' {_belirsiz_mesaji(ham.get(ad))}.",
+                                  BELIRSIZ_DUZELTME))
             v = None
         elif tip == "tutar" and v is not None and (v == "HATA" or v < 0):
             durum = "sayı olarak okunamadı" if v == "HATA" else "negatif olamaz"
@@ -214,7 +241,7 @@ def _sayfayi_oku(xls, sayfa, bulgular):
         excel_satir = i + 2
         if all(_bos(r.get(k.ad)) for k in sayfa.kolonlar):
             continue  # tamamen boş satır
-        satir, sorun, uyarilar = {}, None, []
+        satir, sorun, uyarilar, duzeltme = {}, None, [], None
         for k in sayfa.kolonlar:
             hatali_kolon = k
             v = r.get(k.ad)
@@ -231,6 +258,10 @@ def _sayfayi_oku(xls, sayfa, bulgular):
             elif k.tip in ("tutar", "yuzde", "gun", "sayi"):
                 ham = v
                 v = _sayi(v, binlik=k.tip == "tutar")
+                if v == "BELIRSIZ":
+                    sorun = f"{excel_satir}. satır: '{k.ad}' {_belirsiz_mesaji(ham)}"
+                    duzeltme = BELIRSIZ_DUZELTME
+                    break
                 if v == "HATA" or v is None:
                     sorun = f"{excel_satir}. satır: '{k.ad}' sayı olarak okunamadı"
                     break
@@ -247,8 +278,8 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                 if k.tip in ("tutar", "gun") and v < 0:
                     sorun = f"{excel_satir}. satır: '{k.ad}' negatif olamaz"
                     break
-                if k.ad == "Ödeme Günü" and v < 1:
-                    sorun = f"{excel_satir}. satır: '{k.ad}' 1–31 arasında olmalı"
+                if k.ad == "Ödeme Günü" and (isinstance(ham, bool) or not (1 <= v <= 31 and v == int(v))):
+                    sorun = f"{excel_satir}. satır: '{k.ad}' 1–31 arasında tam sayı olmalı"
                     break
                 if k.ad == "Artış Oranı (%)":
                     if v < -100:  # gideri gelire çevirirdi; satır korunur, oran uygulanmaz
@@ -259,12 +290,20 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                     break
             elif k.tip == "evet_hayir":
                 metin = str(v).strip()
-                v = "Evet" if metin.lower() in EVET else "Hayır"
-                if v == "Hayır" and metin.lower() not in HAYIR:
-                    uyarilar.append(f"{excel_satir}. satır: '{k.ad}' = '{metin}' anlaşılamadı; 'Hayır' kabul edildi.")
+                anahtar = _sadelestir(metin)
+                v = "Evet" if anahtar in EVET else "Hayır"
+                if anahtar not in EVET | HAYIR:
+                    # kritik işareti anlaşılamıyorsa ödemeyi ertelemek sonucu iyimser gösterir
+                    if k.ad == "Kritik Tedarikçi":
+                        v = "Evet"
+                    uyarilar.append(f"{excel_satir}. satır: '{k.ad}' = '{metin}' anlaşılamadı; '{v}' kabul edildi.")
             elif k.tip == "liste":
                 v = str(v).strip()
-                eslesen = next((s for s in k.secenekler if s.lower() == v.lower()), None)
+                eslesen = next((s for s in k.secenekler if _sadelestir(s) == _sadelestir(v)), None)
+                if (eslesen is None and sayfa.ad == "3_Tedarikci_Borclari" and k.ad == "Ödeme Aracı"
+                        and "cek" in _sadelestir(v)):  # "Çek" vb. ertelenebilir Havale/EFT'ye dönüşmesin
+                    eslesen = "Verilen Çek"
+                    uyarilar.append(f"{excel_satir}. satır: '{k.ad}' = '{v}' verilen çek kabul edildi; ertelenmez.")
                 if eslesen is None:
                     if k.zorunlu and k.ad == "Para Birimi":
                         sorun = f"{excel_satir}. satır: para birimi '{v}' desteklenmiyor ({', '.join(PARA_BIRIMLERI)})"
@@ -274,10 +313,17 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                     eslesen = k.varsayilan
                 v = eslesen
             else:
+                if isinstance(v, float) and v.is_integer():  # sayı yazılmış belge no "123.0" olmasın
+                    v = int(v)
                 v = str(v).strip()
             satir[k.ad] = v
+        if not sorun and sayfa.ad == "1_Banka_ve_Kasa" and satir["Bloke Tutar"] - satir["Bakiye"] >= 0.005:
+            sorun = f"{excel_satir}. satır: 'Bloke Tutar' 'Bakiye' tutarından büyük"
+            duzeltme = "Bloke tutarı en fazla bakiye kadar yazın; bakiye yanlışsa bakiyeyi düzeltin."
         if sorun:
-            bulgular.append(hata(sorun, hatali_kolon))
+            b = hata(sorun, hatali_kolon)
+            b.duzeltme = duzeltme or b.duzeltme
+            bulgular.append(b)
             continue
         bulgular.extend(Bulgu("uyari", sayfa.ad, m) for m in uyarilar)
         satir["_satir"] = excel_satir
@@ -328,6 +374,19 @@ def _capraz_kontroller(v: Veri):
             gecmis = df[df[kolon] < bas]
             if len(gecmis):
                 b.append(Bulgu("bilgi", ad, f"{len(gecmis)} adet {metin} var; ilk günlere yerleştirildi."))
+    # Mükerrer belge: satırlar silinmez, ikisi de hesaba katılır
+    for ad, taraf in [("2_Musteri_Alacaklari", "Müşteri"), ("3_Tedarikci_Borclari", "Tedarikçi")]:
+        gruplar = {}
+        for _, r in v.tablolar[ad].iterrows():
+            if not _bos(r["Belge No"]):
+                gruplar.setdefault((_sadelestir(r[taraf]), _sadelestir(r["Belge No"])), []).append(r)
+        for satirlar in gruplar.values():
+            if len(satirlar) > 1:
+                numaralar = ", ".join(str(r["_satir"]) for r in satirlar)
+                b.append(Bulgu("uyari", ad,
+                               f"{numaralar}. satırlarda aynı {taraf.lower()} ('{satirlar[0][taraf]}') ve belge no "
+                               f"('{satirlar[0]['Belge No']}') tekrarlanıyor. Satırlar silinmedi, hepsi hesaba "
+                               "katıldı; mükerrer kayıtsa Excel'den kaldırın."))
     satis = v.tablolar["8_Satis_Tahmini"]
     eski = sum((t.year, t.month) < (bas.year, bas.month) for t in satis["Ay"])
     if eski:

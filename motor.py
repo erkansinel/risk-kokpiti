@@ -6,7 +6,9 @@ Rastgelelik kaynakları
   müşteriler daha az ve daha geç öder, yeni satış düşer, bankalar kredi yenilemez / limit keser.
 * Segment faktörü (Zs): aynı segmentteki müşterilerin ortak şoku.
 * Kalem bazlı (idiyosenkratik) şok.
-  Tek faktörlü Gauss kopulası: X = √ρm·Zm + √ρs·Zs + √(1−ρm−ρs)·ε ; olay gerçekleşir ⇔ X < Φ⁻¹(p).
+  Tek faktörlü Gauss kopulası: X = √ρm·Zm + √ρs·Zs + √(1−ρm−ρs)·ε ; düşük X kötüdür.
+  İyi olaylar (tahsilat, kredi yenileme) ⇔ X > −Φ⁻¹(p); kötü olay (limit kesilmesi) ⇔ X < Φ⁻¹(p).
+  İki kuralda da olayın olasılığı p'dir.
 * Kur: USD/TRY ve EUR/TRY ortak bir TL değer kaybı yolu izler (geometrik Brown hareketi).
   Yalnızca elde kalan döviz mevduatı yeniden değerlenir: döviz ödemeleri önce mevduattan
   yapılır, TL yetmediğinde döviz o günün kuruyla bozdurulur.
@@ -153,7 +155,10 @@ def _kurusa_sabitle(x, *hedefler):
 
 
 def _esik(p):
-    """Olasılık p için kopula eşiği. p<=0 → hiç, p>=1 → her zaman."""
+    """Olasılık p için kopula eşiği Φ⁻¹(p); uçlarda ∓sonsuz.
+
+    Kötü olay: X < _esik(p). İyi olay: X > -_esik(p). Her ikisinde p<=0 → hiç, p>=1 → her zaman.
+    """
     if p <= 0:
         return -np.inf
     if p >= 1:
@@ -240,7 +245,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
                 continue
             zs = Zs[:, segmentler[str(r["Segment"])]]
             ortak = sm * Zm + ss * zs
-            tahsil = (ortak + se * rng.standard_normal(n)) < _esik(p)
+            tahsil = (ortak + se * rng.standard_normal(n)) > -_esik(p)  # kötü piyasa → daha az tahsilat
             # kötü piyasa (düşük Z) → daha uzun gecikme
             gecikme = r["Ortalama Gecikme (Gün)"] + r["Gecikme Belirsizliği (± Gün)"] * (
                 -ortak + se * rng.standard_normal(n))
@@ -294,7 +299,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
             continue
         cikis = np.full(n, r["Anapara"] + r["Faiz"], dtype=float)
         if r["Yenilenebilir"] == "Evet" and r["Yenilenme İhtimali (%)"] > 0:
-            yenilendi = (sm * Zm + se_m * rng.standard_normal(n)) < _esik(r["Yenilenme İhtimali (%)"] / 100)
+            yenilendi = (sm * Zm + se_m * rng.standard_normal(n)) > -_esik(r["Yenilenme İhtimali (%)"] / 100)
             cikis = np.where(yenilendi, r["Faiz"], cikis)
         ekle_cikis(KAT_FINANSMAN, d, cikis, r["Para Birimi"])
 
@@ -421,6 +426,21 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
         finansman_ihtiyaci=finansman_ihtiyaci,
         aksiyonsuz_kaynak_var=bool(L or A),
     )
+
+
+def eksik_satis_aylari(v: Veri, gun: int):
+    """Projeksiyonun değdiği aylardan satış tahmini satırı olmayanlar (ayın 1'i olarak, sıralı).
+
+    Bu aylarda motor yeni satış tahsilatını sıfır sayar. Tutarı 0 yazılmış satır "girilmiş" sayılır.
+    """
+    bas, bitis = v.analiz_tarihi, v.analiz_tarihi + timedelta(days=gun - 1)
+    girilen = {(t.year, t.month) for t in v.tablolar["8_Satis_Tahmini"]["Ay"]}
+    y, m, eksik = bas.year, bas.month, []
+    while (y, m) <= (bitis.year, bitis.month):
+        if (y, m) not in girilen:
+            eksik.append(date(y, m, 1))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return eksik
 
 
 def sinir_testleri(v: Veri, a: Ayarlar):
