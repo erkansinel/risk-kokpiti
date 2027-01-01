@@ -105,7 +105,7 @@ def _sayi(v, binlik=False):
         s = re.sub(r"\s+", "", v.replace("%", "").replace("₺", ""))
         if binlik and re.fullmatch(r"[+-]?[1-9]\d{0,2}(,\d{3})+", s):
             return "BELIRSIZ"
-        if binlik and re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", s):
+        if binlik and re.fullmatch(r"[+-]?[1-9]\d{0,2}(\.\d{3})+", s):
             s = s.replace(".", "")
         if "," in s and "." in s:
             s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
@@ -317,7 +317,7 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                     v = int(v)
                 v = str(v).strip()
             satir[k.ad] = v
-        if not sorun and sayfa.ad == "1_Banka_ve_Kasa" and satir["Bloke Tutar"] - satir["Bakiye"] >= 0.005:
+        if not sorun and sayfa.ad == "1_Banka_ve_Kasa" and satir["Bloke Tutar"] > satir["Bakiye"]:
             sorun = f"{excel_satir}. satır: 'Bloke Tutar' 'Bakiye' tutarından büyük"
             duzeltme = "Bloke tutarı en fazla bakiye kadar yazın; bakiye yanlışsa bakiyeyi düzeltin."
         if sorun:

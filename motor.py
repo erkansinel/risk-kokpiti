@@ -125,6 +125,11 @@ def alarm_seviyesi(kaynakli, temerrut, ihtiyac_p95, ilk_ihtiyac, ilk_risk, ilk_k
     return "sari" if ilk_risk is not None or temerrut > 5 else "yesil"
 
 
+def risk_duzeyi(temerrut):
+    """Temerrüt olasılığının (yüzde) etiketi. Alarm renginden ayrıdır; eşikler dahildir."""
+    return "Yüksek" if temerrut >= 50 else ("Orta" if temerrut >= 10 else "Düşük")
+
+
 def hata_payi(olasilik_yuzde, n):
     """Monte Carlo örnekleme hata payı (%95 güven), yüzde puan."""
     p = olasilik_yuzde / 100

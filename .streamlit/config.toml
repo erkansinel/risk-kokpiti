@@ -1,11 +1,11 @@
 [theme]
 base = "light"
-primaryColor = "#1F5A96"
-backgroundColor = "#FBFAF8"
-secondaryBackgroundColor = "#F1EFEA"
-textColor = "#1C1F23"
+primaryColor = "#0066CC"
+backgroundColor = "#F5F5F7"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1D1D1F"
 font = "sans serif"
-baseFontSize = 18
+baseFontSize = 17
 
 [client]
 showSidebarNavigation = false

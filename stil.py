@@ -1,29 +1,38 @@
 """Renk paleti, CSS ve ortak grafik ayarları. Uzaktan font veya varlık yüklenmez."""
 
 C = {
-    "bg": "#FBFAF8",
+    "bg": "#F5F5F7",
     "card": "#FFFFFF",
-    "line": "#E4E1DB",
-    "text": "#1C1F23",
-    "muted": "#565C66",   # beyaz üzerinde 6:1'den yüksek kontrast
-    "blue": "#1F5A96",
-    "green": "#1D6B45",
-    "red": "#A8322A",
+    "line": "#E3E3E8",
+    "text": "#1D1D1F",
+    "muted": "#55555A",   # açık gri zeminde de 6:1'den yüksek kontrast
+    "blue": "#0066CC",    # tek vurgu rengi
+    "green": "#1D6B45",   # yeşil / kırmızı / kehribar yalnız durum anlatır
+    "red": "#B3261E",
     "amber": "#8A5300",
-    "slate": "#7A808A",
+    "slate": "#6E6E73",
 }
-FONT = "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif"
+FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif"
 
-# Grafik serileri: dataviz doğrulayıcısıyla açık zeminde sıralı komşu çiftler için denetlendi.
-# Kimlik yalnız renge bağlı kalmasın diye haftalık akışın tablo görünümü de vardır.
+# Haftalık akış: girişler mavi, çıkışlar gri tonları. Kimlik yalnız renge bağlı kalmasın diye
+# bilgi balonunda ad yazar ve aynı verinin tablo görünümü vardır.
 KATEGORI_RENK = {
-    "Müşteri Tahsilatı": "#257de0",
-    "Yeni Satış": "#f47230",
-    "Tedarikçi Ödemesi": "#00b894",
-    "Sabit Gider": "#f2a600",
-    "Kredi / Leasing": "#ee7fac",
-    "Diğer Çıkış": "#008a17",
+    "Müşteri Tahsilatı": "#0066CC",
+    "Yeni Satış": "#7DB4EC",
+    "Tedarikçi Ödemesi": "#2C2C2E",
+    "Sabit Gider": "#636366",
+    "Kredi / Leasing": "#98989D",
+    "Diğer Çıkış": "#C7C7CC",
 }
+
+def eksen_yazisi(d):
+    """Grafik ekseni etiketi: 10.000.000 → "10 Mn ₺", 2.500.000 → "2,5 Mn ₺". Yalnız virgülden sonraki
+    gereksiz sıfırlar atılır."""
+    for bolen, ek in ((1e6, " Mn"), (1e3, " Bin"), (1, "")):
+        if abs(d) >= bolen or bolen == 1:
+            sayi = f"{d / bolen:,.2f}".rstrip("0").rstrip(".")
+            return sayi.replace(",", "X").replace(".", ",").replace("X", ".") + ek + " ₺"
+
 
 CSS = f"""
 <style>
@@ -34,74 +43,120 @@ section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
 header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
 #MainMenu, footer {{ display: none !important; }}
 .block-container, [data-testid="stMainBlockContainer"] {{
-    max-width: 1240px !important; margin: 0 auto; padding: 1.5rem 2rem 4rem 2rem !important;
+    max-width: 1200px !important; margin: 0 auto; padding: 1.25rem 2rem 4rem 2rem !important;
 }}
 *:focus-visible {{ outline: 3px solid {C['blue']} !important; outline-offset: 2px !important; }}
 
-.ad-urun {{ font-size: 1.05rem; color: {C['muted']}; font-weight: 600; }}
-.ad-sirket {{ font-size: 1.6rem; font-weight: 650; line-height: 1.25; margin-top: 2px; }}
-.kapsam {{ font-size: 1rem; color: {C['muted']}; margin-top: 4px; }}
+.marka {{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }}
+.logo {{ height: 52px; width: auto; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; }}
+.logo-yazi {{ font-size: 1.05rem; font-weight: 700; color: {C['text']}; }}
+.ad-urun {{ font-size: 1.05rem; color: {C['text']}; font-weight: 650; line-height: 1.25; }}
+.ad-urun span {{ display: block; font-weight: 400; font-size: .9rem; color: {C['muted']}; }}
+.ad-sirket {{ font-size: 1.5rem; font-weight: 650; line-height: 1.25; margin-top: 12px; overflow-wrap: anywhere; }}
+.kapsam {{ font-size: .95rem; color: {C['muted']}; margin-top: 4px; }}
 
-.karar {{ margin: 28px 0 8px 0; }}
-.karar .seviye {{ font-size: 1rem; font-weight: 700; color: var(--tc); }}
-.karar h2 {{ font-size: 1.75rem; line-height: 1.3; font-weight: 650; margin: 6px 0 8px 0; padding: 0;
-             max-width: 56rem; color: {C['text']}; }}
-.karar p {{ font-size: 1.05rem; line-height: 1.55; margin: 0; max-width: 56rem; }}
+.karar {{ margin: 8px 0; padding: 28px 32px; background: {C['card']}; border-radius: 20px;
+          border: 1px solid {C['line']}; }}
+.rozetler {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+.rozet, .karar .seviye {{ display: inline-block; font-size: .9rem; font-weight: 650; padding: 4px 12px;
+          border-radius: 999px; border: 1px solid {C['line']}; color: {C['text']}; }}
+.karar .seviye {{ color: var(--tc); border: 2px solid var(--tc); }}
+.karar h2 {{ font-size: 2rem; line-height: 1.22; letter-spacing: -.015em; font-weight: 700; margin: 14px 0 18px 0;
+             padding: 0; max-width: 52rem; color: {C['text']}; }}
+.olgu {{ display: flex; flex-wrap: wrap; gap: 16px 56px; margin: 0 0 18px 0; }}
+.olgu div {{ min-width: 0; }}
+.olgu dt {{ font-size: .9rem; color: {C['muted']}; }}
+.olgu dd {{ margin: 2px 0 0 0; font-size: 1.9rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere;
+            font-variant-numeric: tabular-nums; }}
+.karar p {{ font-size: 1rem; line-height: 1.55; margin: 0; max-width: 52rem; }}
+.karar p.eksik-satis {{ margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #FFF4E0;
+                        color: #6B4000; }}
 
-.olcutler {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 8px 0;
-             border-top: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; }}
-.kpi {{ padding: 18px 20px 18px 0; min-width: 0; }}
-.kpi + .kpi {{ border-left: 1px solid {C['line']}; padding-left: 20px; }}
-.kpi-t {{ font-size: .98rem; color: {C['muted']}; font-weight: 600; min-height: 2.6em; line-height: 1.3; }}
-.kpi-v {{ font-size: 2rem; font-weight: 650; line-height: 1.15; margin-top: 4px; white-space: nowrap;
+.damga {{ font-size: .95rem; color: {C['muted']}; margin: 4px 0; line-height: 1.5; overflow-wrap: anywhere; }}
+.damga b {{ color: {C['text']}; font-weight: 600; }}
+.varsayim {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 0; padding: 0; list-style: none; }}
+.varsayim li {{ margin: 0; padding: 3px 10px; font-size: .9rem; background: {C['card']}; color: {C['text']};
+                border: 1px solid {C['line']}; border-radius: 999px; }}
+
+.olcutler {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 8px 0;
+             background: {C['card']}; border: 1px solid {C['line']}; border-radius: 20px; }}
+.kpi {{ display: flex; flex-direction: column; padding: 20px; min-width: 0; container-type: inline-size; }}
+.kpi + .kpi {{ border-left: 1px solid {C['line']}; }}
+.kpi-t {{ font-size: .9rem; color: {C['muted']}; font-weight: 600; min-height: 2.6em; line-height: 1.3; }}
+.kpi-v {{ display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin-top: 6px;
+          font-size: 1.75rem; font-size: clamp(1.3rem, 12cqi, 2.1rem); font-weight: 700; line-height: 1.15;
+          letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }}
+.kpi-v small {{ font-size: .85rem; font-weight: 600; color: {C['muted']}; }}
+.kpi-n {{ font-size: .88rem; color: {C['muted']}; margin-top: 8px; line-height: 1.4; overflow-wrap: anywhere;
           font-variant-numeric: tabular-nums; }}
-.kpi-v small {{ font-size: .95rem; font-weight: 600; color: {C['muted']}; margin-left: 6px; }}
-.kpi-n {{ font-size: .95rem; color: {C['muted']}; margin-top: 6px; line-height: 1.4; }}
-@media (max-width: 900px) {{
-    .olcutler {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-    .kpi:nth-child(3) {{ border-left: 0; padding-left: 0; }}
-    .kpi:nth-child(n+3) {{ border-top: 1px solid {C['line']}; }}
-}}
 
-.bolum {{ font-size: 1.25rem; font-weight: 650; margin: 36px 0 4px 0; }}
-.bolum-alt {{ font-size: .95rem; color: {C['muted']}; margin-bottom: 8px; line-height: 1.45; }}
+.bolum {{ font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em; margin: 40px 0 4px 0; }}
+.bolum-alt {{ font-size: .92rem; color: {C['muted']}; margin-bottom: 8px; line-height: 1.5; max-width: 60rem; }}
 
-.belirsizlik {{ margin: 0; }}
-.belirsizlik div {{ display: grid; grid-template-columns: 15rem 1fr; gap: 16px; padding: 10px 0;
-                    border-bottom: 1px solid {C['line']}; font-size: .98rem; line-height: 1.45; }}
+.belirsizlik {{ margin: 0; padding: 4px 20px; background: {C['card']}; border-radius: 16px; }}
+.belirsizlik div {{ display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 16px; padding: 12px 0;
+                    font-size: .95rem; line-height: 1.45; }}
+.belirsizlik div + div {{ border-top: 1px solid {C['line']}; }}
 .belirsizlik dt {{ font-weight: 650; }}
 .belirsizlik dd {{ margin: 0; }}
 
-.tablo {{ overflow-x: auto; }}
-.tablo table {{ width: 100%; border-collapse: collapse; font-size: 1rem; margin: 4px 0 0 0; }}
-.tablo th, .tablo td {{ border: 0 !important; border-bottom: 1px solid {C['line']} !important;
-                        padding: 10px 12px 10px 0; text-align: left; vertical-align: top;
+.tablo {{ overflow-x: auto; max-width: 100%; background: {C['card']}; border-radius: 16px; padding: 4px 16px; }}
+.tablo table {{ width: 100%; border-collapse: collapse; font-size: .95rem; margin: 0; border: 0; }}
+.tablo th, .tablo td {{ border: 0 !important; padding: 12px 14px 12px 0; text-align: left; vertical-align: top;
                         background: transparent !important; color: {C['text']}; }}
-.tablo th {{ font-size: .95rem; font-weight: 600; color: {C['muted']}; }}
+.tablo tbody tr {{ border-top: 1px solid {C['line']}; }}
+.tablo th {{ font-size: .88rem; font-weight: 600; color: {C['muted']}; }}
 .tablo .sayi {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-.tablo .alt {{ display: block; font-size: .95rem; color: {C['muted']}; }}
+.tablo .alt {{ display: block; font-size: .88rem; color: {C['muted']}; }}
 .tablo tr.temel td {{ font-weight: 700; }}
 .tablo th.sayi {{ white-space: normal; }}
-.tablo td:has(.alt) {{ min-width: 15rem; }}
+.tablo td:has(.alt) {{ min-width: 13rem; overflow-wrap: anywhere; }}
 
-.ayrinti {{ display: grid; grid-template-columns: 1fr auto; column-gap: 24px; max-width: 36rem; font-size: .98rem; }}
-.ayrinti span {{ padding: 7px 0; border-bottom: 1px solid {C['line']}; }}
+.ayrinti {{ display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; max-width: 36rem;
+            font-size: .95rem; background: {C['card']}; border-radius: 16px; padding: 4px 20px; }}
+.ayrinti span {{ padding: 10px 0; border-bottom: 1px solid {C['line']}; }}
 .ayrinti span:nth-child(even) {{ text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }}
 
-[data-testid="stAlertContainer"] {{ border-radius: 6px; }}
-[data-testid="stExpander"] details {{ border-radius: 6px; border-color: {C['line']}; }}
-button[kind="secondary"], .stDownloadButton button, [data-testid="stPopover"] button {{
-    min-height: 44px; border-radius: 6px;
+[data-testid="stPlotlyChart"] {{ background: {C['card']}; border-radius: 16px; overflow: hidden; }}
+
+@media (max-width: 900px) {{
+    .olcutler {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+    .kpi:nth-child(3) {{ border-left: 0; }}
+    .kpi:nth-child(n+3) {{ border-top: 1px solid {C['line']}; }}
+}}
+@media (max-width: 640px) {{
+    .block-container, [data-testid="stMainBlockContainer"] {{ padding: 1rem 1rem 3rem 1rem !important; }}
+    .karar {{ padding: 20px 18px; }}
+    .karar h2 {{ font-size: 1.5rem; }}
+    .olgu dd {{ font-size: 1.5rem; }}
+    .kpi {{ padding: 16px 14px; }}
+    .belirsizlik div {{ grid-template-columns: minmax(0, 1fr); gap: 4px; }}
+    .tablo td:has(.alt) {{ min-width: 10rem; }}
+    /* geniş tabloda ilk sütun yerinde kalır, diğerleri yana kaydırılır */
+    .tablo {{ padding-left: 0; }}
+    .tablo th:first-child, .tablo td:first-child {{ position: sticky; left: 0; padding-left: 14px;
+        background: {C['card']} !important; min-width: 7rem; max-width: 12rem; overflow-wrap: break-word; }}
+    .tablo::before {{ content: "Tablo yana kaydırılabilir →"; position: sticky; left: 0; display: block;
+        padding: 8px 0 0 14px; font-size: .85rem; color: {C['muted']}; }}
+    .rozet, .karar .seviye {{ font-size: .82rem; padding: 3px 9px; }}
+    /* Varsayımlar ve yeniden simülasyon yan yana */
+    .st-key-ust [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; gap: 8px; }}
+    .st-key-ust [data-testid="stColumn"]:not(:first-child) {{ min-width: 0 !important; flex: 1 1 40% !important;
+        width: auto !important; }}
 }}
 
-.marka {{ display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }}
-.logo {{ height: 96px; width: auto; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; }}
-.logo-yazi {{ font-size: 1.2rem; font-weight: 700; color: {C['text']}; }}
-.ad-urun span {{ display: block; font-weight: 400; font-size: .95rem; }}
-.damga {{ font-size: .95rem; color: {C['muted']}; margin-top: 8px; line-height: 1.5;
-          border-left: 3px solid {C['blue']}; padding-left: 10px; overflow-wrap: anywhere; }}
+[data-testid="stAlertContainer"] {{ border-radius: 14px; overflow-wrap: anywhere; }}
+[data-testid="stExpander"] details {{ border-radius: 14px; border-color: {C['line']}; }}
+.stButton button, .stDownloadButton button, [data-testid="stPopover"] button,
+[data-testid="stFileUploaderDropzone"] button {{ min-height: 44px; min-width: 44px; border-radius: 12px; }}
+.stButton button[kind="tertiary"] {{ color: {C['blue']}; font-weight: 600; padding: 0 10px; }}
+[data-testid="stExpander"] summary {{ min-height: 44px; }}
+[data-testid="stExpander"] details {{ background: {C['card']}; }}
+[data-testid="stCheckbox"] label {{ min-height: 44px; align-items: center; }}
 
-[data-baseweb="tab"] p {{ font-size: 1.05rem; }}
+[data-baseweb="tab-list"], [role="tablist"] {{ overflow-x: auto; }}
+[data-baseweb="tab"], [role="tab"] {{ min-height: 44px; flex-shrink: 0; }}
+[data-baseweb="tab"] p, [role="tab"] p {{ font-size: 1rem; white-space: nowrap; }}
 [data-testid="stExpander"] summary p {{ font-size: 1.05rem; font-weight: 600; }}
 [data-testid="stTooltipContent"], [data-testid="stTooltipContent"] p {{ font-size: .95rem !important; }}
 

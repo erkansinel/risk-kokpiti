@@ -12,6 +12,12 @@ streamlit run app.py --server.address 127.0.0.1
 ```
 Uygulama `C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx` dosyasını açar. Dosya yoksa, okunamıyorsa veya şeması eksikse sonuç gösterilmez; hata ve çözüm yazılır. Örnek veri yalnızca **Sentetik örneği aç** düğmesiyle, **Örnek dosya** yüklenerek ya da `ornek_baslat.bat` ile görünür ve "ÖRNEK VERİ" diye etiketlenir. Başlıktaki logo bu klasördeki `Decisora Logo2jpg.jpg` dosyasından okunur; dosya değiştirilmez, yoksa ad yazıyla gösterilir. Kaynak planındaki "Kullanıldığında" sütunları yalnız kaynağın kullanıldığı senaryoların medyanıdır.
 
+## Ekran
+- **Karar kartı:** alarm (ekranda ne yapılacağı) ile **temerrüt riski** etiketi ayrıdır (%10 ve üzeri Orta, %50 ve üzeri Yüksek). Kartta kritik tarih, gereken tutar, örnek veri ve eksik satış ayı uyarısı yer alır. Veri kaynağı, varsayımlar ve veri notları kartın hemen altındadır.
+- **Özet şeridi:** dört ölçüt; dar ekranda 2×2.
+- **Grafikler:** medyan kalın mavi çizgi, senaryo aralıkları açık mavi, kaynaksız medyan kesikli, kötü senaryo noktalı; sıfır ve tampon çizgileri etiketlidir.
+- Telefon genişliğinde (390 px) geniş tablolar yana kaydırılır, ilk sütun yerinde kalır. Dış font, görsel veya ek paket kullanılmaz.
+
 ## Dosyalar
 | Dosya | Görev |
 |---|---|

@@ -17,9 +17,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import veri as V
-from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, alarm_seviyesi, eksik_satis_aylari, hata_payi, segment_korelasyonu, simule_et, sinir_testleri
+from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, alarm_seviyesi, eksik_satis_aylari, hata_payi, risk_duzeyi, segment_korelasyonu, simule_et, sinir_testleri
 from sablon import ORNEK_UNVAN, sablon_olustur
-from stil import C, CSS, FONT, KATEGORI_RENK
+from stil import C, CSS, FONT, KATEGORI_RENK, eksen_yazisi
 
 st.set_page_config(page_title="Likidite Kokpiti", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -139,7 +139,7 @@ with c1:
     st.markdown(f"<div class='marka'>{logo_html()}<div class='ad-urun'>Likidite Kokpiti<span>nakit akışı stres "
                 "testi</span></div></div>", unsafe_allow_html=True)
 with c3:
-    with st.popover("Varsayımlar", width="stretch"):
+    with st.popover("Varsayımlar", width="stretch", type="primary"):
         st.markdown("Bir ayarı değiştirince sonuç aynı veriyle yeniden hesaplanır.")
         iterasyon = st.slider("Senaryo sayısı", 500, 10000, 2000, 500,
                               help="Çok senaryo, rastgeleliğin payını küçültür; varsayımları doğrulamaz.")
@@ -164,7 +164,7 @@ with c3:
         kur_vol = st.slider("Yıllık kur oynaklığı (%)", 0, 60, 15, 5,
                             help="Yüksekse kur senaryoları birbirinden daha çok ayrışır.") / 100
 with c4:
-    if st.button("Yeniden simüle et", width="stretch",
+    if st.button("Yeniden simüle et", width="stretch", type="tertiary",
                  help="Aynı dosya ve ayarlarla yeni bir rastgele senaryo seti çeker. Rakamlar hata payı kadar "
                       "oynayabilir; bu, verinin veya riskin değiştiği anlamına gelmez."):
         st.session_state.tohum = int(np.random.randint(0, 1_000_000))
@@ -300,19 +300,8 @@ def ondalik(x):
     return f"{x:.2f}".replace(".", ",")
 
 
-st.markdown(
-    f"<div class='damga'><b>Bu sonucun kaynağı:</b> {html.escape(ad)}<br><b>Varsayımlar:</b> "
-    f"kaynaklar {'açık' if kaynak_kullan else 'kapalı'} · tedarikçi ertelemesi {'açık' if borc_erteleme else 'kapalı'} · "
-    f"korelasyon {ondalik(rho_m)} / {ondalik(rho_s_uygulanan)} · kur artışı {yuzde(kur_artis * 100)}, "
-    f"oynaklık {yuzde(kur_vol * 100)} · senaryo seti {st.session_state.tohum} · "
-    f"ekran {datetime.now():%H:%M:%S}</div>", unsafe_allow_html=True)
-if v.parametre["Şirket Unvanı"] == ORNEK_UNVAN and not ornek_secildi:
-    st.warning("**ÖRNEK VERİ: bu sonuçlar şirketinize ait değildir.**")
-if onemli:
-    st.warning("**Veri notları sonucu etkileyebilir (hesap durdurulmadı):**\n\n"
-               + "\n".join(f"- **{b.sayfa}**: {b.mesaj}" for b in onemli[:8])
-               + (f"\n- … ve {len(onemli) - 8} not daha (sayfanın altındaki Veri kontrolleri)."
-                  if len(onemli) > 8 else ""))
+ornek_verisi = ornek_secildi or v.parametre["Şirket Unvanı"] == ORNEK_UNVAN
+
 
 # Boş dosyada "açık görünmüyor" demek yanıltıcı olur; hiç kayıt yoksa sonuç ekranı gösterilmez
 if not any(len(df) for df in v.tablolar.values()):
@@ -320,9 +309,7 @@ if not any(len(df) for df in v.tablolar.values()):
             "kaydedin; ardından yeniden yükleyin. Boş dosya likiditenin güvenli olduğu anlamına gelmez.")
     st.stop()
 
-risk_renk = C["red"] if temerrut > 50 else (C["amber"] if temerrut > 10 else C["green"])
-risk_cls = "pill-red" if temerrut > 50 else ("pill-amber" if temerrut > 10 else "pill-green")
-risk_etiket = "Yüksek risk" if temerrut > 50 else ("Orta risk" if temerrut > 10 else "Düşük risk")
+risk_etiket = f"{risk_duzeyi(temerrut)} risk"
 rapor = s.kaynak_raporu
 kullanilan = rapor[rapor["Kullanılma Olasılığı"] >= 20].sort_values("İlk Kullanım Günü")
 sira_html = "".join(
@@ -331,6 +318,26 @@ sira_html = "".join(
     for _, r in kullanilan.head(4).iterrows())
 
 seviye = alarm_seviyesi(kaynakli, temerrut, ihtiyac_p95, ilk_ihtiyac, ilk_risk, ilk_kriz)
+
+def kaynak_ve_notlar():
+    """Sonucun veri kaynağı, seçili varsayımlar ve sonucu etkileyebilecek veri notları."""
+    secimler = [f"kaynaklar {'açık' if kaynak_kullan else 'kapalı'}",
+                f"tedarikçi ertelemesi {'açık' if borc_erteleme else 'kapalı'}",
+                f"korelasyon {ondalik(rho_m)} / {ondalik(rho_s_uygulanan)}",
+                f"kur artışı {yuzde(kur_artis * 100)}", f"oynaklık {yuzde(kur_vol * 100)}",
+                f"senaryo seti {st.session_state.tohum}"]
+    st.markdown(
+        f"<div class='damga'><b>Bu sonucun kaynağı:</b> {html.escape(ad)} · ekran {datetime.now():%H:%M:%S}"
+        "<ul class='varsayim' aria-label='Varsayımlar'>" + "".join(f"<li>{x}</li>" for x in secimler)
+        + "</ul></div>", unsafe_allow_html=True)
+    if v.parametre["Şirket Unvanı"] == ORNEK_UNVAN and not ornek_secildi:
+        st.warning("**ÖRNEK VERİ: bu sonuçlar şirketinize ait değildir.**")
+    if onemli:
+        st.warning("**Veri notları sonucu etkileyebilir (hesap durdurulmadı):**\n\n"
+                   + "\n".join(f"- **{b.sayfa}**: {b.mesaj}" for b in onemli[:8])
+                   + (f"\n- … ve {len(onemli) - 8} not daha (sayfanın altındaki Veri kontrolleri)."
+                      if len(onemli) > 8 else ""))
+
 
 # ============================================================
 # Karar: en önemli sonuç tek cümlede
@@ -368,10 +375,36 @@ else:
               if kaynakli else
               "Girilen veriler ve aşağıdaki varsayımlar altında bakiye eksiye düşmüyor (günlük %5 çizgisi). ")
              + f"Dönem sonu medyan beklentisi <b>{tl(kapanis)} ₺</b>. Bu bir güvence değildir.")
-st.markdown(f"<section class='karar' style='--tc:{renk}'><div class='seviye'>{etiket} · {risk_etiket.lower()}</div>"
-            f"<h2>{baslik}</h2><p>{metin}</p>"
+def tam_tarih(i):
+    t = bas + timedelta(days=int(i))
+    return f"{t.day} {AYLAR[t.month - 1]} {t.year}"
+
+
+# Kartta tek tarih: gösterilen seride önce medyanın, sonra kötü senaryonun eksiye düştüğü gün
+if ilk_kriz is not None:
+    tarih_basligi, tarih_degeri = "Medyan nakit eksiye düşüyor", tam_tarih(ilk_kriz)
+elif ilk_risk is not None:
+    tarih_basligi, tarih_degeri = "Kötü senaryoda nakit eksiye düşüyor", tam_tarih(ilk_risk)
+elif ilk_ihtiyac is not None:
+    tarih_basligi, tarih_degeri = "Kaynak kullanılmazsa tampon altı (kötü senaryo)", tam_tarih(ilk_ihtiyac)
+else:
+    tarih_basligi = "Kritik tarih"
+    tarih_degeri = "Senaryoya göre değişiyor" if temerrut > 0 or ihtiyac_p95 > 0 else "Dönem içinde yok"
+if kaynakli and seviye == "kirmizi":
+    tutar_basligi, tutar_degeri = "Kaynaklar sonrası kalan açık (kötü senaryo)", kalan_acik
+else:
+    tutar_basligi, tutar_degeri = "Gereken ek kaynak (kaynak kullanılmadan, kötü senaryo)", ihtiyac_p95
+
+rozetler = (f"<span class='seviye'>{etiket}</span><span class='rozet'>Temerrüt riski: {risk_duzeyi(temerrut)} "
+            f"({yuzde(temerrut, 1)})</span>"
+            + ("<span class='rozet'>Örnek veri · şirketinize ait değil</span>" if ornek_verisi else "")
+            + (f"<span class='rozet'>{len(onemli)} veri notu aşağıda</span>" if onemli else ""))
+st.markdown(f"<section class='karar' style='--tc:{renk}' aria-label='Nakit kararı'><div class='rozetler'>{rozetler}</div>"
+            f"<h2>{baslik}</h2><dl class='olgu'><div><dt>{tarih_basligi}</dt><dd>{tarih_degeri}</dd></div>"
+            f"<div><dt>{tutar_basligi}</dt><dd>{tl(tutar_degeri)} ₺</dd></div></dl><p>{metin}</p>"
             + (f"<p class='eksik-satis'><b>Eksik satış tahmini:</b> {eksik_satis_notu}</p>" if eksik_satis_notu else "")
             + "</section>", unsafe_allow_html=True)
+kaynak_ve_notlar()
 
 
 # ============================================================
@@ -513,21 +546,31 @@ if testler:
 # ============================================================
 def ortak_layout(fig, yukseklik, **kw):
     fig.update_layout(
-        height=yukseklik, font=dict(family=FONT, size=16, color=C["text"]),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        height=yukseklik, font=dict(family=FONT, size=14, color=C["text"]),
+        paper_bgcolor=C["card"], plot_bgcolor=C["card"],
         margin=dict(t=10, b=10, l=10, r=10), separators=",.",
         hoverlabel=dict(bgcolor="#FFFFFF", bordercolor=C["slate"], font=dict(family=FONT, size=16, color=C["text"])),
         **kw)
-    fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor="#B9B5AD",
-                     tickfont=dict(color=C["muted"], size=16))
-    fig.update_yaxes(showgrid=True, gridcolor="#ECE9E3", zeroline=False,
-                     tickfont=dict(color=C["muted"], size=16), tickformat="~s", ticksuffix=" ₺")
+    fig.update_xaxes(showgrid=False, zeroline=False, showline=True, linecolor="#C7C7CC",
+                     tickfont=dict(color=C["muted"], size=13))
+    fig.update_yaxes(showgrid=True, gridcolor="#EDEDF0", zeroline=False, tickfont=dict(color=C["muted"], size=13))
     return fig
 
 
 def lejant():
-    return dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
-                font=dict(size=16, color=C["text"]), bgcolor="rgba(0,0,0,0)")
+    """Grafiğin altında: dar ekranda satırlara bölünür, üstteki risk tarihiyle çakışmaz."""
+    return dict(orientation="h", yanchor="top", y=-0.14, xanchor="left", x=0,
+                font=dict(size=13, color=C["text"]), bgcolor="rgba(0,0,0,0)")
+
+
+def para_ekseni(fig, en_az, en_cok):
+    """Y ekseni etiketleri Türkçe (Mn / Bin); sıfır her zaman işaretlidir."""
+    en_az, en_cok = min(float(en_az), 0.0), max(float(en_cok), 0.0)
+    ham = (en_cok - en_az) / 4 or 1.0
+    taban = 10 ** np.floor(np.log10(ham))
+    adim = next(k * taban for k in (1, 2, 2.5, 5, 10) if k * taban >= ham)
+    degerler = np.arange(np.floor(en_az / adim), np.ceil(en_cok / adim) + 1) * adim
+    fig.update_yaxes(tickmode="array", tickvals=degerler.tolist(), ticktext=[eksen_yazisi(d) for d in degerler])
 
 
 x = s.tarihler
@@ -540,35 +583,39 @@ bolum("Nakit bakiyesi projeksiyonu",
       + "Gölgeli alanlar senaryoların %25–75 ve %5–95 aralığıdır (her gün için ayrı yüzdelik).")
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=x, y=p95, line=dict(width=0), hoverinfo="skip", showlegend=False))
-fig.add_trace(go.Scatter(x=x, y=p5, line=dict(width=0), fill="tonexty", fillcolor="rgba(31,90,150,0.10)",
-                         hoverinfo="skip", name="%5–95"))
+fig.add_trace(go.Scatter(x=x, y=p5, line=dict(width=0), fill="tonexty", fillcolor="rgba(0,102,204,0.08)",
+                         hoverinfo="skip", name="%5–95 aralığı"))
 fig.add_trace(go.Scatter(x=x, y=p75, line=dict(width=0), hoverinfo="skip", showlegend=False))
-fig.add_trace(go.Scatter(x=x, y=p25, line=dict(width=0), fill="tonexty", fillcolor="rgba(31,90,150,0.20)",
-                         hoverinfo="skip", name="%25–75"))
-fig.add_trace(go.Scatter(x=x, y=p5, name="%5 alt sınır", line=dict(color=C["red"], width=1.3, dash="dot"),
+fig.add_trace(go.Scatter(x=x, y=p25, line=dict(width=0), fill="tonexty", fillcolor="rgba(0,102,204,0.18)",
+                         hoverinfo="skip", name="%25–75 aralığı"))
+fig.add_trace(go.Scatter(x=x, y=p5, name="Kötü senaryo (%5)", line=dict(color=C["red"], width=1.5, dash="dot"),
                          hovertemplate="%{y:,.0f} ₺"))
 if kaynakli:
     fig.add_trace(go.Scatter(x=x, y=h50, name="Kaynaksız medyan",
-                             line=dict(color=C["slate"], width=2, dash="dash"), hovertemplate="%{y:,.0f} ₺"))
+                             line=dict(color=C["slate"], width=1.8, dash="dash"), hovertemplate="%{y:,.0f} ₺"))
 fig.add_trace(go.Scatter(x=x, y=p50, name="Medyan" + (" (kaynaklarla)" if kaynakli else ""),
-                         line=dict(color=C["blue"], width=2.5), hovertemplate="<b>%{y:,.0f} ₺</b>"))
-fig.add_hline(y=0, line_color=C["red"], line_width=1)
+                         line=dict(color=C["blue"], width=3.5), hovertemplate="<b>%{y:,.0f} ₺</b>"))
+fig.add_hline(y=0, line_color=C["text"], line_width=1.5, annotation_text="Sıfır", annotation_bgcolor="rgba(255,255,255,0.85)",
+              annotation_position="bottom right", annotation_font=dict(size=13, color=C["text"]))
 if tampon > 0:
-    fig.add_hline(y=tampon, line_dash="longdash", line_color=C["amber"], line_width=1,
+    fig.add_hline(y=tampon, line_dash="longdash", line_color=C["amber"], line_width=1.5,
                   annotation_text=f"Tampon {tl_kisa(tampon)} ₺", annotation_position="top left",
-                  annotation_font=dict(size=16, color=C["amber"]))
+                  annotation_bgcolor="rgba(255,255,255,0.85)",
+                  annotation_font=dict(size=13, color=C["amber"]))
 # Kötü senaryonun eksiye düştüğü dönemler (ardışık gün blokları)
 negatif = np.r_[False, p5 < 0, False]
 sinirlar = np.flatnonzero(np.diff(negatif.astype(int)))
 for b0, b1 in zip(sinirlar[::2], sinirlar[1::2]):
-    fig.add_vrect(x0=x[b0], x1=x[b1 - 1], line_width=0, layer="below", fillcolor="rgba(168,50,42,0.07)")
-if ilk_risk is not None:
-    fig.add_annotation(x=x[ilk_risk], y=p5[ilk_risk], text=f"{tarih_str(ilk_risk)}: kötü senaryoda eksi",
-                       showarrow=True, arrowhead=0, arrowcolor=C["red"], ax=80, ay=40,
-                       font=dict(color=C["red"], size=16), bgcolor="#FFFFFF", borderpad=4)
-ortak_layout(fig, 400, hovermode="x unified", legend=lejant())
-fig.update_xaxes(tickformat="%d.%m", hoverformat="%d.%m.%Y")
-fig.update_layout(margin=dict(t=76, b=10, l=10, r=10))
+    fig.add_vrect(x0=x[b0], x1=x[b1 - 1], line_width=0, layer="below", fillcolor="rgba(179,38,30,0.06)")
+if ilk_risk is not None:  # yazı çizim alanının üstünde durur; tarih sağdaysa sola doğru yazılır
+    fig.add_vline(x=x[ilk_risk], line_color=C["red"], line_width=1, line_dash="dot")
+    fig.add_annotation(x=x[ilk_risk], y=1, yref="paper", yanchor="bottom", showarrow=False,
+                       xanchor="left" if ilk_risk < gun / 2 else "right",
+                       text=f"{tarih_str(ilk_risk)}: kötü senaryoda eksi", font=dict(color=C["red"], size=13))
+ortak_layout(fig, 440, hovermode="x unified", legend=lejant())
+fig.update_xaxes(tickformat="%d.%m", hoverformat="%d.%m.%Y", nticks=6)
+para_ekseni(fig, min(p5.min(), h50.min() if kaynakli else 0), max(p95.max(), tampon))
+fig.update_layout(margin=dict(t=36, b=10, l=10, r=10))
 st.plotly_chart(fig, width="stretch", config=PLOT_CFG)
 
 # ============================================================
@@ -609,13 +656,15 @@ with t_kopru:
     yazi = [tl_kisa(deger[0])] + [("+" if d >= 0 else "−") + tl_kisa(abs(d)) for d in deger[1:-1]] + [tl_kisa(deger[-1])]
     kopru = go.Figure(go.Waterfall(
         x=etiket, y=deger, measure=["absolute"] + ["relative"] * (len(deger) - 2) + ["total"],
-        text=yazi, textposition="outside", textfont=dict(size=16, color=C["text"]),
-        connector=dict(line=dict(color="#B9B5AD", width=1)),
-        increasing=dict(marker=dict(color="#257de0")), decreasing=dict(marker=dict(color="#f47230")),
-        totals=dict(marker=dict(color=C["slate"])),
+        text=yazi, textposition="outside", textfont=dict(size=13, color=C["text"]),
+        connector=dict(line=dict(color="#C7C7CC", width=1)),
+        increasing=dict(marker=dict(color=C["blue"])), decreasing=dict(marker=dict(color="#98989D")),
+        totals=dict(marker=dict(color=C["text"])),
         hovertemplate="%{x}: <b>%{y:,.0f} ₺</b><extra></extra>"))
     ortak_layout(kopru, 440, showlegend=False)
     kopru.update_xaxes(tickangle=-35)
+    para_ekseni(kopru, min(0, min(np.cumsum(deger[:-1]))), max(np.cumsum(deger[:-1]).max(), son))
+    kopru.update_layout(uniformtext=dict(minsize=11, mode="hide"))
     kopru.update_yaxes(range=[min(0, min(np.cumsum(deger[:-1]))) * 1.15,
                               max(np.cumsum(deger[:-1]).max(), son) * 1.18])
     st.plotly_chart(kopru, width="stretch", config=PLOT_CFG)
@@ -629,14 +678,16 @@ with t_hafta:
     st.markdown("Kategori bazında senaryo ortalaması. Çizgi haftalık net akıştır.")
     hf = go.Figure()
     for k, h in haftalik.items():
-        hf.add_trace(go.Bar(x=hafta_bas, y=h, name=k, marker=dict(color=KATEGORI_RENK[k], line=dict(color=C["bg"], width=1)),
+        hf.add_trace(go.Bar(x=hafta_bas, y=h, name=k, marker=dict(color=KATEGORI_RENK[k], line=dict(color=C["card"], width=1)),
                             hovertemplate=k + ": %{y:,.0f} ₺<extra></extra>"))
     hf.add_trace(go.Scatter(x=hafta_bas, y=net_hafta, name="Net", mode="lines+markers",
                             line=dict(color=C["text"], width=2), marker=dict(size=8),
                             hovertemplate="<b>Net: %{y:,.0f} ₺</b><extra></extra>"))
-    ortak_layout(hf, 420, barmode="relative", bargap=0.3, hovermode="x unified", legend=lejant())
-    hf.update_xaxes(tickformat="%d.%m", hoverformat="Hafta: %d.%m.%Y")
-    hf.update_layout(margin=dict(t=110, b=10, l=10, r=10))
+    ortak_layout(hf, 480, barmode="relative", bargap=0.3, hovermode="x unified", legend=lejant())
+    hf.update_xaxes(tickformat="%d.%m", hoverformat="Hafta: %d.%m.%Y", nticks=6)
+    yigin = np.array(list(haftalik.values()) or [net_hafta])
+    para_ekseni(hf, np.minimum(yigin, 0).sum(axis=0).min(), np.maximum(yigin, 0).sum(axis=0).max())
+    hf.update_layout(margin=dict(t=20, b=10, l=10, r=10))
     st.plotly_chart(hf, width="stretch", config=PLOT_CFG)
 with t_tablo:
     st.markdown("Haftalık ortalama akışlar, TRY. Eksi değer çıkıştır.")

@@ -243,3 +243,29 @@ def test_arayuz_tam_kapsamada_eksik_ay_uyarisi_yok(tmp_path):
     at, karar = _karar(tmp_path, ["01.11.2026", "01.12.2026", "01.01.2027", "01.02.2027"])
     assert "Eksik satış" not in karar and "girilmemiş" not in _metin(at)
     assert not any("Satış tahmini" in w.value for w in at.warning)
+
+
+@pytest.mark.parametrize("bloke", [500.001, 500.005, 500.0000001])
+def test_bloke_bakiyeyi_kurus_altinda_bile_asamaz(bloke):
+    def oku(deger):
+        wb = load_workbook(io.BytesIO(sablon_olustur(True)))
+        wb["1_Banka_ve_Kasa"]["D2"], wb["1_Banka_ve_Kasa"]["E2"] = 500, deger
+        buf = io.BytesIO()
+        wb.save(buf)
+        return V.oku(buf.getvalue())
+
+    assert any("2. satır: 'Bloke Tutar'" in b.mesaj for b in oku(bloke).engelleyen)
+    assert not oku(500).engelleyen
+
+
+@pytest.mark.parametrize("metin,beklenen", [("+760.000", 760_000), ("+1.250.000", 1_250_000),
+                                           ("+760.000,50", 760_000.5), ("₺+760.000", 760_000)])
+def test_arti_isaretli_turkce_binlik(metin, beklenen):
+    assert degistir("1_Banka_ve_Kasa", "Bakiye", metin).tablolar["1_Banka_ve_Kasa"]["Bakiye"].iloc[0] == beklenen
+
+
+def test_arti_isaretli_sayisal_hucre_ve_kur_degismez():
+    assert degistir("1_Banka_ve_Kasa", "Bakiye", 760.0).tablolar["1_Banka_ve_Kasa"]["Bakiye"].iloc[0] == 760
+    assert degistir("0_Parametreler", "USD/TRY Kuru", "+41.500").parametre["USD/TRY Kuru"] == 41.5
+    v = degistir("2_Musteri_Alacaklari", "Tahsilat İhtimali (%)", "+85.000")
+    assert v.tablolar["2_Musteri_Alacaklari"]["Tahsilat İhtimali (%)"].iloc[0] == 85
