@@ -1,0 +1,37 @@
+﻿LİKİDİTE KOKPİTİ - HIZLI BAŞLANGIÇ
+
+DOSYALAR (bu klasörde)
+  ornek_baslat.bat  Uydurma örnek veriyle açar. Şirket Excel'iniz açılmaz. Önce bununla deneyin.
+  baslat.bat       Normal kullanım. Varsayılan Excel varsa açar; yoksa üç adımlı başlangıç ekranı gelir.
+  dogrula.bat       Testleri uydurma veriyle çalıştırır.
+
+VARSAYILAN EXCEL YOKSA (ekrandaki üç adım)
+  1. "Boş şablonu indir" ile şablonu alın, Excel'de doldurup kaydedin.
+  2. "Dosya seç (.xlsx)" ile yükleyin. Kaldırmak için dosya adının yanındaki × işaretine basın.
+  3. Yalnız denemek için "Sentetik örneği aç". Ekranda ÖRNEK VERİ uyarısı kalır; "Örnekten çık" ile dönersiniz.
+  Uygulama varsayılan Excel'i kendisi oluşturmaz.
+
+NORMAL EXCEL YOLU
+  C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx
+  01.01.2027 kontrolünde bu dosya bulunamadı.
+  Varsayılan dosyayı düzenledikten sonra kaydedip sayfayı yenileyin (F5). Yüklenmiş dosya değişirse yeniden yükleyin.
+
+OKUMA SIRASI
+  1. "Sonuç üretilmedi" görürseniz: yazan sayfa, satır ve alanı düzeltin.
+  2. "Bu sonucun kaynağı" satırı: hangi dosya ve varsayımlarla hesaplandığını yazar.
+  3. "Veri notları": hesap durmadı ama sonuç etkilenmiş olabilir.
+  4. Renkli karar cümlesi ve dört ölçüt.
+  5. Kaynak planı: "Kullanıldığında" sütunları yalnız kaynağın kullanıldığı senaryoların medyanıdır.
+  6. "Kritik belirsizlikler" ve "Bir varsayım hiç tutmazsa ne olur?".
+
+BİLİNMESİ GEREKENLER
+  - Bir ayar veya dosya değişince "Hesaplanıyor…" yazar ve eski sonuç gizlenir.
+  - "Yeniden simüle et" aynı veriyle yeni rastgele senaryolar çeker; rakamlar hata payı kadar oynayabilir.
+  - Hatalı satır atlanmaz, sonuç durur (atlamak sonucu iyimser gösterebilirdi).
+  - Negatif veya okunamayan nakit tamponu sonucu durdurur; boş tampon 0 sayılır.
+  - Yeşil alan güvence değildir; yalnız girilen veri ve varsayımlarla açık görünmediğini söyler.
+  - Döviz bozdurma masrafı ve kur makası hesaba katılmaz (onaylanmamış varsayım).
+  - Logo, bu klasördeki "Decisora Logo2jpg.jpg" dosyasından okunur. Dosya yoksa şirket adı yazıyla görünür.
+  - Uygulama yalnız bu bilgisayardan açılır (127.0.0.1). Siyah pencereyi kapatınca durur.
+  - .venv yoksa veya bozuksa baslat.bat ne yapılacağını yazar; kendisi paket kurmaz.
+  - Ayrıntılı rehber: bir üst klasördeki "Risk Kokpiti Kullanım ve Yorum Rehberi.pdf".

@@ -3,14 +3,14 @@
 Monte Carlo yöntemiyle nakit akışı stres testi. Şirketin Excel'deki verisinden binlerce senaryo üretir ve şu soruları cevaplar: nakit ne zaman tükenir, ne kadar ek kaynak gerekir, mevcut limitler ve yönetim aksiyonları yeterli mi?
 
 ## Kurulum ve çalıştırma
-**Windows:** `Risk_Kokpiti_Baslat.bat` dosyasına çift tıklayın. İlk açılışta Python sanal ortamı kurulur (birkaç dakika), sonraki açılışlar hızlıdır. Bilgisayarda Python 3.10+ kurulu olmalıdır.
+**Windows:** `baslat.bat` dosyasına çift tıklayın. Başlatıcı paket kurmaz; `.venv` veya paket eksikse yönergeyi yazar. Sunucu yalnız `127.0.0.1` adresine bağlanır. `ornek_baslat.bat` yalnız sentetik veriyle açar, `dogrula.bat` testleri çalıştırır. Kısa rehber: `HIZLI_BASLANGIC.txt`.
 
 **Elle:**
 ```bash
 pip install -r requirements.txt
-streamlit run app.py
+streamlit run app.py --server.address 127.0.0.1
 ```
-Uygulama önce kendi klasöründeki `Likidite_Sablonu.xlsx` dosyasını açar. Dosya yoksa örnek veriyle başlar; ekrandan başka bir Excel de yüklenebilir.
+Uygulama `C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx` dosyasını açar. Dosya yoksa, okunamıyorsa veya şeması eksikse sonuç gösterilmez; hata ve çözüm yazılır. Örnek veri yalnızca **Sentetik örneği aç** düğmesiyle, **Örnek dosya** yüklenerek ya da `ornek_baslat.bat` ile görünür ve "ÖRNEK VERİ" diye etiketlenir. Başlıktaki logo bu klasördeki `Decisora Logo2jpg.jpg` dosyasından okunur; dosya değiştirilmez, yoksa ad yazıyla gösterilir. Kaynak planındaki "Kullanıldığında" sütunları yalnız kaynağın kullanıldığı senaryoların medyanıdır.
 
 ## Dosyalar
 | Dosya | Görev |
@@ -24,6 +24,18 @@ Uygulama önce kendi klasöründeki `Likidite_Sablonu.xlsx` dosyasını açar. D
 
 ## Excel şablonu
 `0_Parametreler`, `1_Banka_ve_Kasa` ve `2_Musteri_Alacaklari` sayfaları zorunludur, diğerleri opsiyoneldir. Turuncu başlıklı kolonlar zorunlu, lacivert başlıklı kolonlar opsiyoneldir. Başlıkların üzerine gelince açıklama görünür. Ayrıntılar şablonun `Talimatlar` sayfasındadır.
+
+## Veri kontrolleri
+- **Sonuç üretilmez:** herhangi bir sayfada hatalı satır (zorunlu alan boş, okunamayan sayı veya tarih, negatif değer, desteklenmeyen para birimi), boş veya okunamayan analiz tarihi, negatif veya okunamayan nakit tamponu ya da kuru eksik döviz kalemi varsa. Ekran sayfayı, satırı, alanı ve düzeltmeyi gösterir. Tamamen boş satırlar ve boş bırakılan isteğe bağlı alanlar hata değildir. Uyarılar hesabı durdurmaz.
+- Tarihler Excel tarih hücresi, GG.AA.YYYY veya YYYY-AA-GG olmalıdır; biçimlenmemiş sayı tarih sayılmaz.
+- Negatif yüzde, sonsuz sayı, 1'den küçük ödeme günü ve -100'den küçük artış oranı da **hata** sayılır.
+- Anlaşılamayan Evet/Hayır değeri "Hayır" kabul edilir ve **uyarı** verir.
+- Analiz tarihinden önceki aylara ait satış tahmini hesaba katılmaz (uyarı). Geçmiş tarihli alacak, borç ve çıkışlar ilk günlere yerleştirilir (bilgi).
+
+Ekranda veri notları, **Kritik belirsizlikler** kutusu ve **Bir varsayım hiç tutmazsa ne olur?** tablosu görünür. Tablo uç durum testidir (`motor.sinir_testleri`), tahmin değildir.
+
+## Alarm rengi
+Kırmızı: kaynaklarla temerrüt %50 ve üzeri (kaynaksız modda medyan eksiye düşüyor). Yeşil için kaynaklarla temerrüt %10'un altında olmalı ve finansman ihtiyacı sıfır olmalı (kaynaksız modda temerrüt %5'i geçmemeli ve günlük %5 çizgisi eksiye inmemeli). Diğer durumlar sarı.
 
 ## Modelin varsayımları
 - **Müşteri tahsilatı:** Her fatura kendi ihtimaliyle tahsil edilir. Gecikme süresi, girilen ortalama ve belirsizlik değerine göre senaryodan senaryoya değişir. Kötü bir piyasa senaryosunda bütün müşteriler birlikte daha az ve daha geç öder (piyasa korelasyonu). Aynı segmentteki müşteriler ayrıca birlikte hareket eder. Kısmi tahsilat yoktur: fatura ya tamamen ödenir ya hiç ödenmez.

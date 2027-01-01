@@ -1,9 +1,12 @@
 """Excel şablonunu okur, şemaya göre temizler ve kontrol eder.
 
-Hatalı satırlar atlanır ve kullanıcıya hangi sayfa / satırda ne sorun olduğu raporlanır.
+Her "hata" bulgusu sayfa / satır / alan ve düzeltme yönergesiyle raporlanır ve sonuç üretimini durdurur.
+"uyari" ve "bilgi" bulguları durdurmaz. İsteğe bağlı boş alanlar ve tamamen boş satırlar hata değildir.
 """
+import io
+import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
@@ -11,6 +14,7 @@ import pandas as pd
 from sema import PARA_BIRIMLERI, PARAMETRE_SAYFASI, PARAMETRELER, SAYFALAR
 
 EVET = {"evet", "e", "yes", "y", "1", "true", "doğru", "x"}
+HAYIR = {"hayır", "hayir", "h", "no", "n", "0", "false", "yanlış"}
 
 
 @dataclass
@@ -18,6 +22,7 @@ class Bulgu:
     seviye: str   # "hata" | "uyari" | "bilgi"
     sayfa: str
     mesaj: str
+    duzeltme: str = ""          # kullanıcının ne yapması gerektiği
 
 
 @dataclass
@@ -35,7 +40,12 @@ class Veri:
 
     @property
     def hatali(self):
-        return any(b.seviye == "hata" for b in self.bulgular)
+        return bool(self.engelleyen)
+
+    @property
+    def engelleyen(self):
+        """Giderilmeden sonuç üretilemeyecek bulgular."""
+        return [b for b in self.bulgular if b.seviye == "hata"]
 
 
 class SablonHatasi(Exception):
@@ -56,18 +66,33 @@ def _bos(v):
 def _tarih(v):
     if _bos(v):
         return None
-    try:
-        t = pd.to_datetime(v, dayfirst=True)
-        return None if pd.isna(t) else t.date()
-    except Exception:
+    if isinstance(v, datetime):  # pd.Timestamp dahil
+        return v.date()
+    if isinstance(v, date):
+        return v
+    if not isinstance(v, str):  # biçimlenmemiş sayı (ör. 45000) tarih sayılmaz
         return "HATA"
+    s = v.strip()
+    iso = re.fullmatch(r"(\d{4}-\d{1,2}-\d{1,2})(?:[ T][\d:.]+)?", s)
+    adaylar = [(iso[1], "%Y-%m-%d")] if iso else [
+        (re.sub(r"[/-]", ".", s), f) for f in ("%d.%m.%Y", "%d.%m.%y")]
+    for metin, bicim in adaylar:
+        try:
+            return datetime.strptime(metin, bicim).date()
+        except ValueError:
+            pass
+    return "HATA"
 
 
-def _sayi(v):
+def _sayi(v, binlik=False):
+    """binlik=True (tutarlar): "760.000" ve "1.250.000" içindeki noktalar binlik ayracıdır.
+    Kur ve yüzde gibi alanlarda "51.650" ondalık kalır."""
     if _bos(v):
         return None
     if isinstance(v, str):  # "1.250.000,50" veya "1,250,000.50"
         s = v.strip().replace("%", "").replace("₺", "").replace(" ", "")
+        if binlik and re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", s):
+            s = s.replace(".", "")
         if "," in s and "." in s:
             s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
         elif "," in s:
@@ -75,9 +100,36 @@ def _sayi(v):
         v = s
     try:
         f = float(v)
-        return None if np.isnan(f) else f
+        if np.isnan(f):
+            return None
+        return f if np.isfinite(f) else "HATA"
     except Exception:
         return "HATA"
+
+
+def _yuzde_bicimli(bicim):
+    """Hücre Excel'de yüzde biçimli mi? Tırnaklı veya \\ ile yazılmış % sayılmaz (değeri ölçeklemez)."""
+    return "%" in re.sub(r'"[^"]*"|\\.', "", bicim or "")
+
+
+def _hucre_bicimleri(ws):
+    """(satır, kolon sırası) -> sayı biçimi. Salt okunur sayfada hücreye tek tek erişmek her seferinde
+    sayfayı baştan taradığı için bir kez dolaşılır."""
+    return {(r, k): getattr(h, "number_format", None)
+            for r, satir in enumerate(ws.iter_rows(), start=1) for k, h in enumerate(satir)}
+
+
+def _duzeltme(kolon):
+    """Hatalı bir hücrenin nasıl düzeltileceği."""
+    if kolon.ad == "Ödeme Günü":
+        return "1 ile 31 arasında bir gün yazın (31 = ayın son günü)."
+    if kolon.tip == "tarih":
+        return "Tarihi GG.AA.YYYY biçiminde yazın (ör. 15.12.2026)."
+    if kolon.ad == "Para Birimi":
+        return f"{', '.join(PARA_BIRIMLERI)} değerlerinden birini yazın."
+    if kolon.tip == "metin":
+        return "Hücreyi doldurun; satır gereksizse bütün hücrelerini boşaltın."
+    return "Sıfır veya pozitif bir sayı yazın (ör. 1.250.000,50)."
 
 
 def _parametreleri_oku(xls, bulgular):
@@ -91,24 +143,41 @@ def _parametreleri_oku(xls, bulgular):
         if tip == "tarih":
             v = _tarih(v)
         elif tip in ("sayi", "tutar"):
-            v = _sayi(v)
+            v = _sayi(v, binlik=tip == "tutar")
         elif _bos(v):
             v = None
         else:
             v = str(v).strip()
-        if v == "HATA":
-            bulgular.append(Bulgu("hata", PARAMETRE_SAYFASI, f"'{ad}' değeri okunamadı."))
+        if ad == "Analiz Tarihi" and v in (None, "HATA"):
+            durum = "okunamadı" if v == "HATA" else "boş"
+            bulgular.append(Bulgu(
+                "hata", PARAMETRE_SAYFASI, f"'Analiz Tarihi' {durum}.",
+                "0_Parametreler sayfasında 'Analiz Tarihi' satırına bakiyelerin alındığı günü GG.AA.YYYY "
+                "biçiminde yazın (ör. 18.11.2026)."))
+            p[ad] = date.today()  # yalnız okumayı sürdürmek için; engelleyici bulgu varken hesap yapılmaz
+            continue
+        if ad.endswith("Kuru") and v is not None and (v == "HATA" or v <= 0):
+            # o dövizde kalem varsa _capraz_kontroller hata verip durdurur
+            bulgular.append(Bulgu("uyari", PARAMETRE_SAYFASI,
+                                  f"'{ad}' okunamadı veya sıfırdan büyük değil; kur girilmemiş sayıldı."))
+            v = None
+        elif tip == "tutar" and v is not None and (v == "HATA" or v < 0):
+            durum = "sayı olarak okunamadı" if v == "HATA" else "negatif olamaz"
+            bulgular.append(Bulgu(
+                "hata", PARAMETRE_SAYFASI, f"'{ad}' {durum}.",
+                f"0_Parametreler sayfasında '{ad}' satırına sıfır veya pozitif bir tutar yazın; "
+                "tampon istemiyorsanız hücreyi boş bırakın."))
+            v = None
+        elif v == "HATA":
+            bulgular.append(Bulgu("uyari", PARAMETRE_SAYFASI, f"'{ad}' değeri okunamadı."))
             v = None
         if v in (None, ""):
             if zorunlu:
-                if ad == "Analiz Tarihi":
-                    v = date.today()
-                    bulgular.append(Bulgu("uyari", PARAMETRE_SAYFASI,
-                                          "Analiz Tarihi boş; bugünün tarihi kullanıldı."))
-                elif ad == "Şirket Unvanı":
+                if ad == "Şirket Unvanı":
                     v = "İsimsiz Şirket"
                 else:
-                    bulgular.append(Bulgu("hata", PARAMETRE_SAYFASI, f"'{ad}' zorunludur."))
+                    bulgular.append(Bulgu("hata", PARAMETRE_SAYFASI, f"'{ad}' zorunludur.",
+                                          f"0_Parametreler sayfasında '{ad}' satırını doldurun."))
             else:
                 v = vars_
         p[ad] = v
@@ -134,13 +203,20 @@ def _sayfayi_oku(xls, sayfa, bulgular):
             df[k.ad] = None
             bulgular.append(Bulgu("bilgi", sayfa.ad, f"'{k.ad}' kolonu yok; varsayılan ({k.varsayilan}) kullanıldı."))
 
-    temiz, atlanan = [], 0
+    temiz = []
+    bicimler = None  # hücre biçimleri (pandas yalnız değeri verir); gerekince sayfa tek geçişte okunur
+    basliklar = list(df.columns)
+    kesin = set()  # (satır, kolon): yüzdenin ölçeği biçimden/metinden belli, tahmin edilmez
+
+    def hata(metin, kolon):
+        return Bulgu("hata", sayfa.ad, metin, _duzeltme(kolon))
     for i, r in df.iterrows():
         excel_satir = i + 2
         if all(_bos(r.get(k.ad)) for k in sayfa.kolonlar):
             continue  # tamamen boş satır
-        satir, sorun = {}, None
+        satir, sorun, uyarilar = {}, None, []
         for k in sayfa.kolonlar:
+            hatali_kolon = k
             v = r.get(k.ad)
             if _bos(v):
                 if k.zorunlu:
@@ -153,18 +229,39 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                     sorun = f"{excel_satir}. satır: '{k.ad}' tarih olarak okunamadı"
                     break
             elif k.tip in ("tutar", "yuzde", "gun", "sayi"):
-                v = _sayi(v)
+                ham = v
+                v = _sayi(v, binlik=k.tip == "tutar")
                 if v == "HATA" or v is None:
                     sorun = f"{excel_satir}. satır: '{k.ad}' sayı olarak okunamadı"
                     break
+                if k.tip == "yuzde":
+                    if isinstance(ham, str):
+                        if "%" in ham:
+                            kesin.add((excel_satir, k.ad))
+                    else:
+                        if bicimler is None:
+                            bicimler = _hucre_bicimleri(xls.book[sayfa.ad])
+                        if _yuzde_bicimli(bicimler.get((excel_satir, basliklar.index(k.ad)))):
+                            v *= 100  # Excel %85'i 0,85 olarak saklar
+                            kesin.add((excel_satir, k.ad))
                 if k.tip in ("tutar", "gun") and v < 0:
                     sorun = f"{excel_satir}. satır: '{k.ad}' negatif olamaz"
                     break
                 if k.ad == "Ödeme Günü" and v < 1:
                     sorun = f"{excel_satir}. satır: '{k.ad}' 1–31 arasında olmalı"
                     break
+                if k.ad == "Artış Oranı (%)":
+                    if v < -100:  # gideri gelire çevirirdi; satır korunur, oran uygulanmaz
+                        bulgular.append(hata(f"{excel_satir}. satır: '{k.ad}' -100'den küçük olamaz", k))
+                        v = 0
+                elif k.tip == "yuzde" and v < 0:
+                    sorun = f"{excel_satir}. satır: '{k.ad}' negatif olamaz"
+                    break
             elif k.tip == "evet_hayir":
-                v = "Evet" if str(v).strip().lower() in EVET else "Hayır"
+                metin = str(v).strip()
+                v = "Evet" if metin.lower() in EVET else "Hayır"
+                if v == "Hayır" and metin.lower() not in HAYIR:
+                    uyarilar.append(f"{excel_satir}. satır: '{k.ad}' = '{metin}' anlaşılamadı; 'Hayır' kabul edildi.")
             elif k.tip == "liste":
                 v = str(v).strip()
                 eslesen = next((s for s in k.secenekler if s.lower() == v.lower()), None)
@@ -180,19 +277,26 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                 v = str(v).strip()
             satir[k.ad] = v
         if sorun:
-            atlanan += 1
-            bulgular.append(Bulgu("hata", sayfa.ad, sorun + " — satır hesaba katılmadı."))
+            bulgular.append(hata(sorun, hatali_kolon))
             continue
+        bulgular.extend(Bulgu("uyari", sayfa.ad, m) for m in uyarilar)
         satir["_satir"] = excel_satir
         temiz.append(satir)
 
     out = pd.DataFrame(temiz, columns=[k.ad for k in sayfa.kolonlar] + ["_satir"])
 
-    # Yüzde kolonları: 0 < değer <= 1 olanlar Excel % biçimiyle girilmiş kabul edilir (0,85 → %85)
+    # Yüzde kolonları: biçimsiz hücrede 0 < değer < 1 kesir kabul edilir (0,85 → %85); 1 ise %1'dir
     for k in sayfa.kolonlar:
         if k.tip == "yuzde" and len(out):
             s = pd.to_numeric(out[k.ad], errors="coerce")
-            kesir = (s > 0) & (s <= 1)
+            tahmin = ~out["_satir"].map(lambda r: (r, k.ad) in kesin).astype(bool)
+            bir = tahmin & (s == 1)
+            if bir.any():
+                satirlar = ", ".join(str(x) for x in out.loc[bir, "_satir"].head(5))
+                bulgular.append(Bulgu("uyari", sayfa.ad,
+                                      f"'{k.ad}' {bir.sum()} satırda 1 yazılmış (satır {satirlar}); "
+                                      "%1 kabul edildi. %100 demek istediyseniz 100 yazın."))
+            kesir = tahmin & (s > 0) & (s < 1)
             if kesir.any():
                 out.loc[kesir, k.ad] = s[kesir] * 100
                 satirlar = ", ".join(str(x) for x in out.loc[kesir, "_satir"].head(5))
@@ -212,16 +316,23 @@ def _capraz_kontroller(v: Veri):
         if "Para Birimi" in df.columns:
             for para in set(df["Para Birimi"]) - {"TRY"}:
                 if not v.kur(para):
-                    b.append(Bulgu("hata", ad, f"{para} kalem var ama 0_Parametreler'de {para}/TRY Kuru boş."))
+                    b.append(Bulgu("hata", ad, f"{para} kalem var ama 0_Parametreler'de {para}/TRY Kuru boş.",
+                                   f"0_Parametreler sayfasında '{para}/TRY Kuru' satırına sıfırdan büyük kur yazın."))
     # Vadesi geçmiş kalemler
     for ad, kolon, metin in [("2_Musteri_Alacaklari", "Vade Tarihi", "vadesi geçmiş alacak"),
                              ("3_Tedarikci_Borclari", "Vade Tarihi", "vadesi geçmiş borç"),
-                             ("5_Finansman_Odemeleri", "Ödeme Tarihi", "vadesi geçmiş kredi ödemesi")]:
+                             ("5_Finansman_Odemeleri", "Ödeme Tarihi", "vadesi geçmiş kredi ödemesi"),
+                             ("9_Diger_Cikislar", "Tarih", "geçmiş tarihli çıkış (ödendiyse silin)")]:
         df = v.tablolar[ad]
         if len(df):
             gecmis = df[df[kolon] < bas]
             if len(gecmis):
                 b.append(Bulgu("bilgi", ad, f"{len(gecmis)} adet {metin} var; ilk günlere yerleştirildi."))
+    satis = v.tablolar["8_Satis_Tahmini"]
+    eski = sum((t.year, t.month) < (bas.year, bas.month) for t in satis["Ay"])
+    if eski:
+        b.append(Bulgu("uyari", "8_Satis_Tahmini",
+                       f"{eski} satır analiz tarihinden önceki aylara ait; hesaba katılmadı."))
     lim = v.tablolar["6_Kredi_Limitleri"]
     if len(lim):
         fazla = lim[lim["Kullanılan (TRY)"] > lim["Toplam Limit (TRY)"]]
@@ -235,15 +346,23 @@ def _capraz_kontroller(v: Veri):
 
 
 def oku(kaynak) -> Veri:
-    """kaynak: dosya yolu veya bayt. SablonHatasi fırlatabilir."""
-    import io
-    if isinstance(kaynak, (bytes, bytearray)):
-        kaynak = io.BytesIO(kaynak)
+    """kaynak: dosya yolu veya bayt. SablonHatasi fırlatabilir.
+
+    Dosya belleğe okunup hemen kapatılır: açık kalan tutamaç Windows'ta Excel'in kaydedilmesini,
+    silinmesini ve geçici klasör temizliğini engeller.
+    """
     try:
-        xls = pd.ExcelFile(kaynak)
+        if not isinstance(kaynak, (bytes, bytearray)):
+            with open(kaynak, "rb") as f:
+                kaynak = f.read()
+        xls = pd.ExcelFile(io.BytesIO(kaynak))
     except Exception as e:
         raise SablonHatasi(f"Excel dosyası açılamadı: {e}")
+    with xls:
+        return _kitabi_oku(xls)
 
+
+def _kitabi_oku(xls) -> Veri:
     eski = {"1_Banka_ve_Kasa", "2_Musteri_Alacaklari"} <= set(xls.sheet_names) and PARAMETRE_SAYFASI not in xls.sheet_names
     if eski:
         raise SablonHatasi("Bu dosya eski şablon biçiminde (0_Parametreler sayfası yok). "

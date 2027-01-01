@@ -41,8 +41,9 @@ def d(g, a, y=2026):
     return datetime(y, a, g)
 
 
+ORNEK_UNVAN = "ABC Mühendislik ve Sanayi A.Ş."  # arayüz bu unvanı "ÖRNEK VERİ" diye etiketler
 ORNEK_PARAMETRE = {
-    "Şirket Unvanı": "ABC Mühendislik ve Sanayi A.Ş.",
+    "Şirket Unvanı": ORNEK_UNVAN,
     "Analiz Tarihi": d(18, 11),
     "USD/TRY Kuru": 41.50,
     "EUR/TRY Kuru": 48.20,

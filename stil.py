@@ -1,145 +1,128 @@
-"""Renk paleti, CSS ve ortak grafik ayarları."""
+"""Renk paleti, CSS ve ortak grafik ayarları. Uzaktan font veya varlık yüklenmez."""
 
 C = {
-    "bg": "#0B1120",
-    "card": "#131C2E",
-    "card_hi": "#18233A",
-    "line": "rgba(148,163,184,0.14)",
-    "text": "#F1F5F9",
-    "muted": "#8B9AB2",
-    "blue": "#38BDF8",
-    "green": "#34D399",
-    "red": "#F87171",
-    "amber": "#FBBF24",
-    "violet": "#A78BFA",
-    "slate": "#64748B",
+    "bg": "#FBFAF8",
+    "card": "#FFFFFF",
+    "line": "#E4E1DB",
+    "text": "#1C1F23",
+    "muted": "#565C66",   # beyaz üzerinde 6:1'den yüksek kontrast
+    "blue": "#1F5A96",
+    "green": "#1D6B45",
+    "red": "#A8322A",
+    "amber": "#8A5300",
+    "slate": "#7A808A",
 }
-FONT = "Plus Jakarta Sans, Segoe UI, sans-serif"
+FONT = "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif"
 
+# Grafik serileri: dataviz doğrulayıcısıyla açık zeminde sıralı komşu çiftler için denetlendi.
+# Kimlik yalnız renge bağlı kalmasın diye haftalık akışın tablo görünümü de vardır.
 KATEGORI_RENK = {
-    "Müşteri Tahsilatı": "#34D399",
-    "Yeni Satış": "#2DD4BF",
-    "Tedarikçi Ödemesi": "#F87171",
-    "Sabit Gider": "#FB923C",
-    "Kredi / Leasing": "#F472B6",
-    "Diğer Çıkış": "#C084FC",
+    "Müşteri Tahsilatı": "#257de0",
+    "Yeni Satış": "#f47230",
+    "Tedarikçi Ödemesi": "#00b894",
+    "Sabit Gider": "#f2a600",
+    "Kredi / Leasing": "#ee7fac",
+    "Diğer Çıkış": "#008a17",
 }
 
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-
-html, body, .stApp, [class*="css"], button, input, textarea, label {{
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif !important;
-    -webkit-font-smoothing: antialiased;
-}}
-.stApp {{
-    background:
-        radial-gradient(1200px 500px at 15% -10%, rgba(56,189,248,0.08), transparent 60%),
-        radial-gradient(900px 400px at 100% 0%, rgba(52,211,153,0.05), transparent 60%),
-        {C['bg']} !important;
-}}
-
-/* Sol bar / sidebar: tüm Streamlit sürümlerindeki tüm test-id'ler */
-section[data-testid="stSidebar"], div[data-testid="stSidebar"], [data-testid="stSidebarNav"],
-[data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"],
-[data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"] {{
-    display: none !important; width: 0 !important;
-}}
+html, body, .stApp, button, input, textarea, label, p, li, td, th {{ font-family: {FONT}; }}
+.stApp {{ background: {C['bg']}; color: {C['text']}; }}
+section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+[data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"],
 header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
-[data-testid="stStatusWidget"], #MainMenu, footer {{ display: none !important; }}
+#MainMenu, footer {{ display: none !important; }}
 .block-container, [data-testid="stMainBlockContainer"] {{
-    padding: 1.25rem 2rem 2rem 2rem !important; max-width: 100% !important;
+    max-width: 1240px !important; margin: 0 auto; padding: 1.5rem 2rem 4rem 2rem !important;
 }}
+*:focus-visible {{ outline: 3px solid {C['blue']} !important; outline-offset: 2px !important; }}
 
-/* Kartlar: yalnızca key verilen container'lar */
-.st-key-kontrol, [class*="st-key-kart"] {{
-    background: linear-gradient(180deg, {C['card_hi']} 0%, {C['card']} 100%);
-    border: 1px solid {C['line']} !important; border-radius: 16px;
-    box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 10px 30px rgba(0,0,0,0.35);
-}}
-.st-key-kontrol {{ padding: 14px 22px 8px 22px; }}
-[class*="st-key-kart"] {{ padding: 16px 18px 8px 18px; }}
+.ad-urun {{ font-size: 1.05rem; color: {C['muted']}; font-weight: 600; }}
+.ad-sirket {{ font-size: 1.6rem; font-weight: 650; line-height: 1.25; margin-top: 2px; }}
+.kapsam {{ font-size: 1rem; color: {C['muted']}; margin-top: 4px; }}
 
-[data-testid="stWidgetLabel"] p {{
-    font-size: 0.72rem !important; font-weight: 600 !important;
-    color: {C['muted']} !important; text-transform: uppercase; letter-spacing: .6px;
-}}
-[data-testid="stFileUploaderDropzone"] {{
-    background: rgba(15,23,42,0.55) !important; border: 1px dashed rgba(148,163,184,0.3) !important;
-    border-radius: 10px !important; padding: 4px 10px !important;
-}}
-.stButton button[kind="primary"] {{
-    background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%) !important;
-    border: 0 !important; border-radius: 10px !important; font-weight: 700 !important;
-    height: 42px; box-shadow: 0 6px 18px rgba(37,99,235,0.35);
-}}
-.stButton button[kind="secondary"], .stDownloadButton button, [data-testid="stPopover"] button {{
-    border-radius: 10px !important; height: 42px; background: rgba(15,23,42,0.6) !important;
-    border: 1px solid rgba(148,163,184,0.25) !important; font-weight: 600 !important;
-}}
-[data-testid="stExpander"] details {{
-    background: {C['card']}; border: 1px solid {C['line']} !important; border-radius: 14px;
-}}
+.karar {{ margin: 28px 0 8px 0; }}
+.karar .seviye {{ font-size: 1rem; font-weight: 700; color: var(--tc); }}
+.karar h2 {{ font-size: 1.75rem; line-height: 1.3; font-weight: 650; margin: 6px 0 8px 0; padding: 0;
+             max-width: 56rem; color: {C['text']}; }}
+.karar p {{ font-size: 1.05rem; line-height: 1.55; margin: 0; max-width: 56rem; }}
 
-/* KPI */
-.kpi {{
-    position: relative; overflow: hidden;
-    background: linear-gradient(180deg, {C['card_hi']} 0%, {C['card']} 100%);
-    border: 1px solid {C['line']}; border-radius: 16px; padding: 18px 20px; height: 132px;
-    display: flex; flex-direction: column; justify-content: space-between;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.30);
-}}
-.kpi::before {{ content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }}
-.kpi-t {{ font-size: .72rem; font-weight: 600; color: {C['muted']}; text-transform: uppercase; letter-spacing: .7px; }}
-.kpi-v {{ font-size: 1.85rem; font-weight: 800; color: {C['text']}; letter-spacing: -.8px; line-height: 1;
+.olcutler {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 8px 0;
+             border-top: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; }}
+.kpi {{ padding: 18px 20px 18px 0; min-width: 0; }}
+.kpi + .kpi {{ border-left: 1px solid {C['line']}; padding-left: 20px; }}
+.kpi-t {{ font-size: .98rem; color: {C['muted']}; font-weight: 600; min-height: 2.6em; line-height: 1.3; }}
+.kpi-v {{ font-size: 2rem; font-weight: 650; line-height: 1.15; margin-top: 4px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }}
-.kpi-v small {{ font-size: .9rem; font-weight: 600; color: {C['muted']}; margin-left: 5px; letter-spacing: 0; }}
-.pill {{ display:inline-flex; align-items:center; gap:6px; width:fit-content; max-width:100%; padding: 3px 10px;
-         border-radius: 999px; font-size: .74rem; font-weight: 600; font-variant-numeric: tabular-nums;
-         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.pill-red   {{ background: rgba(248,113,113,.12); color: #FCA5A5; border: 1px solid rgba(248,113,113,.30); }}
-.pill-green {{ background: rgba(52,211,153,.12);  color: #6EE7B7; border: 1px solid rgba(52,211,153,.30); }}
-.pill-blue  {{ background: rgba(56,189,248,.12);  color: #7DD3FC; border: 1px solid rgba(56,189,248,.30); }}
-.pill-amber {{ background: rgba(251,191,36,.12);  color: #FCD34D; border: 1px solid rgba(251,191,36,.30); }}
-
-.kart-baslik {{ font-size: .95rem; font-weight: 700; color: {C['text']}; }}
-.kart-alt    {{ font-size: .76rem; color: {C['muted']}; margin-top: 2px; }}
-
-/* Banner */
-.banner {{
-    border-radius: 16px; padding: 18px 22px; margin: 16px 0 16px 0;
-    display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center;
-    border: 1px solid var(--bd); background: linear-gradient(90deg, var(--bg1) 0%, {C['card']} 70%);
+.kpi-v small {{ font-size: .95rem; font-weight: 600; color: {C['muted']}; margin-left: 6px; }}
+.kpi-n {{ font-size: .95rem; color: {C['muted']}; margin-top: 6px; line-height: 1.4; }}
+@media (max-width: 900px) {{
+    .olcutler {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+    .kpi:nth-child(3) {{ border-left: 0; padding-left: 0; }}
+    .kpi:nth-child(n+3) {{ border-top: 1px solid {C['line']}; }}
 }}
-.banner .ikon {{ width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
-                 font-size: 1.3rem; background: var(--ic); }}
-.banner .b1 {{ font-size: .78rem; font-weight: 800; letter-spacing: .8px; color: var(--tc); }}
-.banner .b2 {{ font-size: .95rem; color: {C['text']}; margin-top: 4px; line-height: 1.55; }}
-.banner .b2 b {{ color: #fff; }}
-.banner ol {{ margin: 6px 0 0 0; padding-left: 20px; }}
-.banner li {{ margin: 2px 0; }}
 
-/* Halka kartı mini istatistikler */
-.mini {{ display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; font-size: .82rem; margin: 2px 4px 8px 4px; }}
-.mini span:nth-child(odd) {{ color: {C['muted']}; }}
-.mini span:nth-child(even) {{ color: {C['text']}; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }}
+.bolum {{ font-size: 1.25rem; font-weight: 650; margin: 36px 0 4px 0; }}
+.bolum-alt {{ font-size: .95rem; color: {C['muted']}; margin-bottom: 8px; line-height: 1.45; }}
 
-/* Finansman planı tablosu */
-.fp {{ width: 100%; border-collapse: collapse; font-size: .82rem; margin-top: 10px; border: 0 !important; }}
-.fp tr, .fp td, .fp th {{ border-left: 0 !important; border-right: 0 !important; border-top: 0 !important;
-                         background: transparent !important; }}
-.fp th {{ text-align: left; color: {C['muted']}; font-weight: 600; font-size: .68rem; text-transform: uppercase;
-          letter-spacing: .6px; padding: 6px 8px; border-bottom: 1px solid {C['line']} !important; }}
-.fp td {{ padding: 9px 8px; border-bottom: 1px solid rgba(148,163,184,0.07) !important; color: {C['text']};
-          font-variant-numeric: tabular-nums; vertical-align: middle; }}
-.fp td.sag, .fp th.sag {{ text-align: right; }}
-.fp .ad {{ font-weight: 700; }}
-.fp .kosul {{ color: {C['muted']}; font-size: .72rem; margin-top: 2px; }}
-.fp .grup {{ display: inline-block; font-size: .66rem; font-weight: 700; padding: 1px 7px; border-radius: 6px;
-             background: rgba(148,163,184,.12); color: #CBD5E1; margin-right: 6px; }}
-.bar {{ position: relative; height: 6px; border-radius: 4px; background: rgba(148,163,184,.14); width: 110px; }}
-.bar i {{ position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }}
-.bos {{ color: {C['muted']}; font-size: .85rem; padding: 18px 4px; }}
+.belirsizlik {{ margin: 0; }}
+.belirsizlik div {{ display: grid; grid-template-columns: 15rem 1fr; gap: 16px; padding: 10px 0;
+                    border-bottom: 1px solid {C['line']}; font-size: .98rem; line-height: 1.45; }}
+.belirsizlik dt {{ font-weight: 650; }}
+.belirsizlik dd {{ margin: 0; }}
+
+.tablo {{ overflow-x: auto; }}
+.tablo table {{ width: 100%; border-collapse: collapse; font-size: 1rem; margin: 4px 0 0 0; }}
+.tablo th, .tablo td {{ border: 0 !important; border-bottom: 1px solid {C['line']} !important;
+                        padding: 10px 12px 10px 0; text-align: left; vertical-align: top;
+                        background: transparent !important; color: {C['text']}; }}
+.tablo th {{ font-size: .95rem; font-weight: 600; color: {C['muted']}; }}
+.tablo .sayi {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+.tablo .alt {{ display: block; font-size: .95rem; color: {C['muted']}; }}
+.tablo tr.temel td {{ font-weight: 700; }}
+.tablo th.sayi {{ white-space: normal; }}
+.tablo td:has(.alt) {{ min-width: 15rem; }}
+
+.ayrinti {{ display: grid; grid-template-columns: 1fr auto; column-gap: 24px; max-width: 36rem; font-size: .98rem; }}
+.ayrinti span {{ padding: 7px 0; border-bottom: 1px solid {C['line']}; }}
+.ayrinti span:nth-child(even) {{ text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }}
+
+[data-testid="stAlertContainer"] {{ border-radius: 6px; }}
+[data-testid="stExpander"] details {{ border-radius: 6px; border-color: {C['line']}; }}
+button[kind="secondary"], .stDownloadButton button, [data-testid="stPopover"] button {{
+    min-height: 44px; border-radius: 6px;
+}}
+
+.marka {{ display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }}
+.logo {{ height: 96px; width: auto; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; }}
+.logo-yazi {{ font-size: 1.2rem; font-weight: 700; color: {C['text']}; }}
+.ad-urun span {{ display: block; font-weight: 400; font-size: .95rem; }}
+.damga {{ font-size: .95rem; color: {C['muted']}; margin-top: 8px; line-height: 1.5;
+          border-left: 3px solid {C['blue']}; padding-left: 10px; overflow-wrap: anywhere; }}
+
+[data-baseweb="tab"] p {{ font-size: 1.05rem; }}
+[data-testid="stExpander"] summary p {{ font-size: 1.05rem; font-weight: 600; }}
+[data-testid="stTooltipContent"], [data-testid="stTooltipContent"] p {{ font-size: .95rem !important; }}
+
+/* Yükleme alanındaki İngilizce metinler Türkçe karşılığıyla değiştirilir */
+[data-testid="stFileUploaderDropzoneInstructions"] {{ display: none !important; }}
+[data-testid="stFileUploaderDropzone"] {{ flex-direction: column; align-items: stretch; gap: 4px; }}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"] {{ width: 100%; }}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"] * {{ display: none !important; }}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"]::after {{ content: "Dosya seç (.xlsx)"; font-size: 1rem; }}
+
+/* Yeniden hesaplama sürerken hiçbir eski sonuç gösterilmez; üst denetimler yerinde kalır */
+.stApp[data-test-script-state="running"] :is([data-testid="stElementContainer"], [data-testid="stLayoutWrapper"]),
+.stApp[data-test-script-state="running"] :is([data-testid="stElementContainer"], [data-testid="stLayoutWrapper"]) *,
+.stApp [data-stale="true"], .stApp [data-stale="true"] * {{ visibility: hidden !important; }}
+.stApp .st-key-ust.st-key-ust.st-key-ust, .stApp .st-key-ust.st-key-ust.st-key-ust *,
+.stApp [data-testid="stLayoutWrapper"]:has(> .st-key-ust.st-key-ust) {{ visibility: visible !important; }}
+.stApp[data-test-script-state="running"]::after, .stApp:has([data-stale="true"])::after {{
+    content: "Hesaplanıyor… Yeni sonuç hazır olana kadar önceki sonuç gizlendi.";
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 999999;
+    background: {C['text']}; color: #fff; padding: 10px 18px; border-radius: 6px; font-size: 1rem;
+    max-width: 90vw; text-align: center;
+}}
 </style>
 """
