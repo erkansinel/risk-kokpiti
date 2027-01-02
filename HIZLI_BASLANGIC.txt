@@ -27,6 +27,12 @@ OKUMA SIRASI
 
 BİLİNMESİ GEREKENLER
   - Projeksiyon 30-365 gün arasında 5 günlük adımla seçilir.
+  - Karar kartı 90, 180 ve 365 günün temerrüt olasılığını yan yana gösterir; kısa süre uzun vadeli riski gizleyebilir.
+  - "Açılış nakdi" bloke sonrası nakittir. "Koşullu ek kredi" banka limiti kesmezse kullanılabilecek üst sınırdır, nakit değildir.
+  - Sabit giderde bitiş tarihi başlangıçtan önce olamaz.
+  - Maks. Erteleme (Gün) 0-3650 arası tam gündür.
+  - Kur 1000 ve üzeri, 0,1 altı veya USD/EUR arasında 10 kat farklıysa sonuç için onay kutusu işaretlenir.
+    Kur yanlışsa işaretlemeyin, Excel'de düzeltin. Dosya veya kur değişince onay yeniden istenir.
   - Tedarikçi ertelemesi açıkken dönem dışına kayan borç karar bölümünde yazılır; borç silinmez.
   - Bir ayar veya dosya değişince "Hesaplanıyor…" yazar ve eski sonuç gizlenir.
   - "Yeniden simüle et" aynı veriyle yeni rastgele senaryolar çeker; rakamlar hata payı kadar oynayabilir.
@@ -38,3 +44,6 @@ BİLİNMESİ GEREKENLER
   - Uygulama yalnız bu bilgisayardan açılır (127.0.0.1). Siyah pencereyi kapatınca durur.
   - .venv yoksa veya bozuksa baslat.bat ne yapılacağını yazar; kendisi paket kurmaz.
   - Ayrıntılı rehber: bir üst klasördeki "Risk Kokpiti Kullanım ve Yorum Rehberi.pdf".
+
+  - "Nakit ne zaman tukenir?" grafigi: o tarihe kadar nakdi eksiye dusen senaryolarin payi.
+  - "Nakit hikayesi (animasyon)" ve "3D gorunum" istege bagli acilir; hesaplari degistirmez.

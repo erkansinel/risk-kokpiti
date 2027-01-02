@@ -4,6 +4,7 @@ Her "hata" bulgusu sayfa / satır / alan ve düzeltme yönergesiyle raporlanır 
 "uyari" ve "bilgi" bulguları durdurmaz. İsteğe bağlı boş alanlar ve tamamen boş satırlar hata değildir.
 """
 import io
+import numbers
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -12,7 +13,8 @@ from datetime import date, datetime
 import numpy as np
 import pandas as pd
 
-from sema import PARA_BIRIMLERI, PARAMETRE_SAYFASI, PARAMETRELER, SAYFALAR
+from sema import (KUR_ALT, KUR_KAT, KUR_UST, MAKS_ERTELEME_GUN, PARA_BIRIMLERI, PARAMETRE_SAYFASI, PARAMETRELER,
+                  SAYFALAR)
 
 
 def _sadelestir(metin):
@@ -48,6 +50,28 @@ class Veri:
     def kur(self, para):
         return 1.0 if para == "TRY" else self.parametre.get(f"{para}/TRY Kuru")
 
+    def _pozitif_kurlar(self):
+        kurlar = ((ad, self.parametre.get(ad)) for ad in ("USD/TRY Kuru", "EUR/TRY Kuru"))
+        return [(ad, float(x)) for ad, x in kurlar if isinstance(x, numbers.Real) and x > 0]
+
+    @property
+    def kur_uyarilari(self):
+        """Pozitif ama olağandışı kurların açıklamaları. Değerler düzeltilmez; açık onay istenir."""
+        kurlar = self._pozitif_kurlar()
+        sonuc = [f"{ad} = {kur_yazisi(x)}: {kur_yazisi(KUR_UST)} ve üzeri" for ad, x in kurlar if x >= KUR_UST]
+        sonuc += [f"{ad} = {kur_yazisi(x)}: {kur_yazisi(KUR_ALT)} altında" for ad, x in kurlar if x < KUR_ALT]
+        if len(kurlar) == 2:
+            az, cok = sorted(x for _, x in kurlar)
+            if cok / az >= KUR_KAT:
+                sonuc.append(" ile ".join(f"{ad} = {kur_yazisi(x)}" for ad, x in kurlar)
+                             + f": aralarında en az {kur_yazisi(KUR_KAT)} kat fark var")
+        return sonuc
+
+    @property
+    def kur_onay_anahtari(self):
+        """Motora verilecek onay: onaylanan kur adları ve değerleri. Olağandışı kur yoksa boş."""
+        return tuple(self._pozitif_kurlar()) if self.kur_uyarilari else ()
+
     @property
     def hatali(self):
         return bool(self.engelleyen)
@@ -56,6 +80,16 @@ class Veri:
     def engelleyen(self):
         """Giderilmeden sonuç üretilemeyecek bulgular."""
         return [b for b in self.bulgular if b.seviye == "hata"]
+
+
+def kur_yazisi(x):
+    return f"{x:.10g}".replace(".", ",")
+
+
+def erteleme_gecerli_mi(x) -> bool:
+    """0 ile MAKS_ERTELEME_GUN arasında gerçek tam gün (sayı). Boş, kesirli, metin ve mantıksal değer geçersiz."""
+    return (isinstance(x, numbers.Real) and not isinstance(x, (bool, np.bool_))
+            and 0 <= x <= MAKS_ERTELEME_GUN and x == int(x))
 
 
 class SablonHatasi(Exception):
@@ -137,6 +171,9 @@ def _duzeltme(kolon):
     """Hatalı bir hücrenin nasıl düzeltileceği."""
     if kolon.ad == "Ödeme Günü":
         return "1 ile 31 arasında bir gün yazın (31 = ayın son günü)."
+    if kolon.ad == "Maks. Erteleme (Gün)":
+        return (f"0 ile {MAKS_ERTELEME_GUN} arasında tam gün yazın (ör. 30). Tarih veya kesirli sayı yazmayın; "
+                "erteleme yoksa 0 yazın ya da boş bırakın.")
     if kolon.tip == "tarih":
         return "Tarihi GG.AA.YYYY biçiminde yazın (ör. 15.12.2026)."
     if kolon.ad == "Para Birimi":
@@ -275,6 +312,13 @@ def _sayfayi_oku(xls, sayfa, bulgular):
                         if _yuzde_bicimli(bicimler.get((excel_satir, basliklar.index(k.ad)))):
                             v *= 100  # Excel %85'i 0,85 olarak saklar
                             kesin.add((excel_satir, k.ad))
+                if k.ad == "Maks. Erteleme (Gün)":
+                    # metinde binlik / yüzde işareti kabul edilmez: "1.000" sessizce 1 gün olmasın
+                    bozuk = isinstance(ham, str) and not re.fullmatch(r"\s*\d{1,4}([.,]0)?\s*", ham)
+                    if bozuk or isinstance(ham, bool) or not erteleme_gecerli_mi(v):
+                        sorun = (f"{excel_satir}. satır: '{k.ad}' = '{str(ham).strip()}' geçersiz; "
+                                 f"0–{MAKS_ERTELEME_GUN} arasında tam gün olmalı")
+                        break
                 if k.tip in ("tutar", "gun") and v < 0:
                     sorun = f"{excel_satir}. satır: '{k.ad}' negatif olamaz"
                     break
@@ -320,6 +364,17 @@ def _sayfayi_oku(xls, sayfa, bulgular):
         if not sorun and sayfa.ad == "1_Banka_ve_Kasa" and satir["Bloke Tutar"] > satir["Bakiye"]:
             sorun = f"{excel_satir}. satır: 'Bloke Tutar' 'Bakiye' tutarından büyük"
             duzeltme = "Bloke tutarı en fazla bakiye kadar yazın; bakiye yanlışsa bakiyeyi düzeltin."
+        if not sorun and sayfa.ad == "4_Sabit_Giderler":
+            ilk, son = satir["Başlangıç Tarihi"], satir["Bitiş Tarihi"]
+            if ilk and son and son < ilk:
+                sorun = (f"{excel_satir}. satır: 'Bitiş Tarihi' ({son:%d.%m.%Y}) 'Başlangıç Tarihi' "
+                         f"({ilk:%d.%m.%Y}) tarihinden önce")
+                duzeltme = ("Bitiş tarihini başlangıçla aynı gün veya sonrası yapın ya da başlangıç tarihini "
+                            "düzeltin. Süresiz giderde bitişi boş bırakın.")
+        if not sorun and sayfa.ad == "3_Tedarikci_Borclari":
+            if satir["Maks. Erteleme (Gün)"] > (date.max - satir["Vade Tarihi"]).days:
+                sorun = f"{excel_satir}. satır: 'Vade Tarihi' ve erteleme birlikte 31.12.9999 sınırını aşıyor"
+                duzeltme = "Vade tarihini kontrol edip düzeltin."
         if sorun:
             b = hata(sorun, hatali_kolon)
             b.duzeltme = duzeltme or b.duzeltme
@@ -357,6 +412,10 @@ def _sayfayi_oku(xls, sayfa, bulgular):
 
 def _capraz_kontroller(v: Veri):
     b, bas = v.bulgular, v.analiz_tarihi
+    # Kur ölçek denetimi: sonucu durdurmaz, uygulama ve motor açık onay ister
+    for metin in v.kur_uyarilari:
+        b.append(Bulgu("uyari", PARAMETRE_SAYFASI,
+                       f"Olağandışı kur: {metin}. Ondalık ayracı hatası olabilir; değer değiştirilmedi."))
     # Kur kontrolü
     for ad, df in v.tablolar.items():
         if "Para Birimi" in df.columns:

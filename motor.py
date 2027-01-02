@@ -29,7 +29,8 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 
-from veri import Veri
+from sema import MAKS_ERTELEME_GUN
+from veri import Veri, erteleme_gecerli_mi
 
 PHI_INV = NormalDist().inv_cdf
 
@@ -58,6 +59,7 @@ class Ayarlar:
     kur_artis: float = 0.25            # yıllık beklenen TL değer kaybı (0.25 = %25)
     kur_oynaklik: float = 0.15         # yıllık kur oynaklığı
     kaynak_kullan: bool = True
+    kur_onayi: tuple = ()              # olağandışı kur varsa açık onay: Veri.kur_onay_anahtari
 
 
 @dataclass
@@ -74,6 +76,7 @@ class Sonuc:
     faiz_maliyeti: np.ndarray         # (n,)
     finansman_ihtiyaci: np.ndarray    # (n,) tamponu korumak için gereken ek kaynak (kaynaksız)
     aksiyonsuz_kaynak_var: bool = field(default=False)
+    limit_olasi: float = 0.0          # kesilme riski %100 olanlar hariç boş limit; garanti değil, üst sınır
 
 
 def segment_korelasyonu(rho_piyasa: float, rho_segment: float) -> float:
@@ -175,11 +178,18 @@ def tedarikci_odeme_gunu(r, bas: date, borc_erteleme: bool) -> int:
     """Tedarikçi satırının ödendiği gün indeksi. Simülasyon ve erteleme uyarısı aynı kuralı kullanır.
 
     Kritik tedarikçi ve verilen çek ertelenmez. Vadesi geçmiş borçta erteleme eski vadeden sayılır;
-    analiz gününden önceye düşen ödeme ilk güne yazılır.
+    analiz gününden önceye düşen ödeme ilk güne yazılır. Geçersiz erteleme süresi (elle kurulan veride)
+    kırpılmaz; ValueError verilir.
     """
+    gunluk = r["Maks. Erteleme (Gün)"]
+    satir = f"3_Tedarikci_Borclari {r.get('_satir', '?')}. satır: 'Maks. Erteleme (Gün)'"
+    if not erteleme_gecerli_mi(gunluk):
+        raise ValueError(f"{satir} = {gunluk!r} geçersiz; 0–{MAKS_ERTELEME_GUN} arasında tam gün olmalı.")
+    if gunluk > (date.max - r["Vade Tarihi"]).days:
+        raise ValueError(f"{satir}: vade tarihine eklenince 31.12.9999 sınırı aşılıyor.")
     d = (r["Vade Tarihi"] - bas).days
     if borc_erteleme and r["Kritik Tedarikçi"] != "Evet" and r["Ödeme Aracı"] != "Verilen Çek":
-        d += int(r["Maks. Erteleme (Gün)"])
+        d += int(gunluk)
     return max(d, 0)
 
 
@@ -204,10 +214,21 @@ def donem_disina_ertelenen(v: Veri, gun: int):
             "ilk": bas + timedelta(days=min(gunler)), "son": bas + timedelta(days=max(gunler))}
 
 
+def _risk_yazisi(x):
+    """Yüzde yazısı; 100'den küçük bir değer (ör. 99,999) hiçbir zaman "100" diye yuvarlanmaz."""
+    s = f"{x:.10g}"
+    if x < 100 and float(s) >= 100:
+        s = np.format_float_positional(float(x), trim="-")
+    return s.replace(".", ",")
+
+
 def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
     if v.engelleyen:
         raise ValueError("Hatalı veriyle hesap yapılmaz: "
                          + "; ".join(f"{b.sayfa}: {b.mesaj}" for b in v.engelleyen))
+    if v.kur_uyarilari and a.kur_onayi != v.kur_onay_anahtari:
+        raise ValueError("Olağandışı kur için açık onay yok: " + "; ".join(v.kur_uyarilari)
+                         + ". Değer doğruysa Ayarlar(kur_onayi=veri.kur_onay_anahtari) verin.")
     rng = np.random.default_rng(a.tohum)
     n, G = a.iterasyon, a.gun
     bas = v.analiz_tarihi
@@ -417,14 +438,18 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
             bakiye[:, d] = _kurusa_sabitle(bakiye_ham[:, d] + F, 0.0, tampon)
 
     # ---------------- Kaynak raporu ----------------
+    kesin_kesik = lim["Kesilme İhtimali (%)"].to_numpy(float) >= 100  # hiçbir senaryoda kullanılamaz
+
     satirlar = []
     for i, (_, r) in enumerate(lim.iterrows()):
         kullanan = max_cekilen[:, i] > 0
+        risk = _risk_yazisi(r["Kesilme İhtimali (%)"])
         satirlar.append({
             "Kaynak": f"{r['Banka']} · {r['Limit Türü']}",
             "Grup": "Kredi Limiti",
-            "Kapasite": kapasite[i],
-            "Koşul": f"%{r['Yıllık Faiz (%)']:.0f} faiz · %{r['Kesilme İhtimali (%)']:.0f} kesilme riski",
+            "Kapasite": 0.0 if kesin_kesik[i] else kapasite[i],
+            "Koşul": f"%{r['Yıllık Faiz (%)']:.0f} faiz · %{risk} kesilme riski"
+                     + (" · kullanılamaz" if kesin_kesik[i] else ""),
             "Kullanılma Olasılığı": kullanan.mean() * 100,
             "Medyan Kullanım": float(np.median(max_cekilen[kullanan, i])) if kullanan.any() else 0.0,
             "Kötü Senaryo Kullanımı": float(np.percentile(max_cekilen[:, i], 95)),
@@ -459,6 +484,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
         faiz_maliyeti=faiz_top,
         finansman_ihtiyaci=finansman_ihtiyaci,
         aksiyonsuz_kaynak_var=bool(L or A),
+        limit_olasi=float(kapasite[~kesin_kesik].sum()),
     )
 
 

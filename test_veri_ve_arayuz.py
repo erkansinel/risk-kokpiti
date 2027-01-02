@@ -457,8 +457,8 @@ def _metin(at):
 def test_arayuz_karar_olcutlerden_once_ve_kaynak_plani_eksiksiz(tmp_path):
     at = _uygulama(tmp_path)
     m = _metin(at)
-    sira = [m.index(x) for x in ("class='karar'", "class='olcutler'", ">Kaynak planı</div>", ">Kritik belirsizlikler</div>",
-                                 ">Nakit bakiyesi projeksiyonu</div>")]
+    sira = [m.index(x) for x in ("class='karar'", "class='olcutler'", ">Nakit bakiyesi projeksiyonu</div>",
+                                 ">Kaynak planı</div>", ">Kritik belirsizlikler</div>")]
     assert sira == sorted(sira)
     assert m.count("class='kpi-v'") == 4 and "alarm" in m and "risk" in m
     v = V.oku(sablon_olustur(True))
