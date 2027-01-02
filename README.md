@@ -45,6 +45,11 @@ Uygulama `C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx` dosy
 
 Ekranda veri notları, **Kritik belirsizlikler** kutusu ve **Bir varsayım hiç tutmazsa ne olur?** tablosu görünür. Tablo uç durum testidir (`motor.sinir_testleri`), tahmin değildir.
 
+## Projeksiyon, erteleme ve satış düşüşü
+- Projeksiyon 30–365 gün arasında 5 günlük adımla seçilir; varsayılan 90 gündür.
+- Tedarikçi ertelemesi açıkken, yalnız erteleme yüzünden dönem sonrasına kayan ödemeler karar bölümünde adet, analiz günü kuruyla TL karşılığı ve kaydığı tarih aralığıyla yazılır. Borç silinmez ve sonuçlardan ayrıca düşülmez; dönem sonu nakdi bu ödemeyi içermediği için daha iyi görünür.
+- **Satış tahsilatı düşerse** anahtarı açılınca yeni satış tahsilatı tüm aylarda ve para birimlerinde %10, %20 ve %30 azaltılıp temel durumla aynı ayar ve senaryo setiyle karşılaştırılır. Kapalıyken hesaplanmaz; asıl veri değişmez. Dönemde sıfırdan büyük satış tahmini yoksa karşılaştırma yapılmaz.
+
 ## Alarm rengi
 Kırmızı: kaynaklarla temerrüt %50 ve üzeri (kaynaksız modda medyan eksiye düşüyor). Yeşil için kaynaklarla temerrüt %10'un altında olmalı ve finansman ihtiyacı sıfır olmalı (kaynaksız modda temerrüt %5'i geçmemeli ve günlük %5 çizgisi eksiye inmemeli). Diğer durumlar sarı.
 

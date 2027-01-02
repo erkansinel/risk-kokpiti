@@ -23,8 +23,11 @@ OKUMA SIRASI
   4. Renkli karar cümlesi ve dört ölçüt.
   5. Kaynak planı: "Kullanıldığında" sütunları yalnız kaynağın kullanıldığı senaryoların medyanıdır.
   6. "Kritik belirsizlikler" ve "Bir varsayım hiç tutmazsa ne olur?".
+  7. İsterseniz "Satış tahsilatı düşerse" anahtarını açın: %10, %20, %30 düşüş temel durumla karşılaştırılır.
 
 BİLİNMESİ GEREKENLER
+  - Projeksiyon 30-365 gün arasında 5 günlük adımla seçilir.
+  - Tedarikçi ertelemesi açıkken dönem dışına kayan borç karar bölümünde yazılır; borç silinmez.
   - Bir ayar veya dosya değişince "Hesaplanıyor…" yazar ve eski sonuç gizlenir.
   - "Yeniden simüle et" aynı veriyle yeni rastgele senaryolar çeker; rakamlar hata payı kadar oynayabilir.
   - Hatalı satır atlanmaz, sonuç durur (atlamak sonucu iyimser gösterebilirdi).
