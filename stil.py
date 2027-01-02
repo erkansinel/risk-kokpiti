@@ -69,7 +69,7 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .olgu dd {{ margin: 2px 0 0 0; font-size: 1.9rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere;
             font-variant-numeric: tabular-nums; }}
 .karar p {{ font-size: 1rem; line-height: 1.55; margin: 0; max-width: 52rem; }}
-.karar p.eksik-satis {{ margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #FFF4E0;
+.karar p.karar-notu {{ margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #FFF4E0;
                         color: #6B4000; }}
 
 .damga {{ font-size: .95rem; color: {C['muted']}; margin: 4px 0; line-height: 1.5; overflow-wrap: anywhere; }}

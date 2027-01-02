@@ -171,6 +171,39 @@ def _esik(p):
     return PHI_INV(p)
 
 
+def tedarikci_odeme_gunu(r, bas: date, borc_erteleme: bool) -> int:
+    """Tedarikçi satırının ödendiği gün indeksi. Simülasyon ve erteleme uyarısı aynı kuralı kullanır.
+
+    Kritik tedarikçi ve verilen çek ertelenmez. Vadesi geçmiş borçta erteleme eski vadeden sayılır;
+    analiz gününden önceye düşen ödeme ilk güne yazılır.
+    """
+    d = (r["Vade Tarihi"] - bas).days
+    if borc_erteleme and r["Kritik Tedarikçi"] != "Evet" and r["Ödeme Aracı"] != "Verilen Çek":
+        d += int(r["Maks. Erteleme (Gün)"])
+    return max(d, 0)
+
+
+def donem_disina_ertelenen(v: Veri, gun: int):
+    """Erteleme olmasa projeksiyonda ödenecek, yalnız erteleme yüzünden dönem sonrasına kayan borçlar.
+
+    TL karşılığı analiz günü kurlarıyla hesaplanır. Borç silinmez; bu yalnız bir bilgi ölçüsüdür,
+    simülasyon sonucundan ayrıca düşülmez. Yoksa None, varsa {"adet", "tutar", "ilk", "son"} döner
+    (ilk / son: ödemelerin kaydığı tarih aralığı).
+    """
+    bas = v.analiz_tarihi
+    adet, tutar, gunler = 0, 0.0, []
+    for _, r in v.tablolar["3_Tedarikci_Borclari"].iterrows():
+        yeni = tedarikci_odeme_gunu(r, bas, True)
+        if r["Tutar"] > 0 and tedarikci_odeme_gunu(r, bas, False) < gun <= yeni:
+            adet += 1
+            tutar += r["Tutar"] * v.kur(r["Para Birimi"])
+            gunler.append(yeni)
+    if not adet:
+        return None
+    return {"adet": adet, "tutar": float(tutar),
+            "ilk": bas + timedelta(days=min(gunler)), "son": bas + timedelta(days=max(gunler))}
+
+
 def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
     if v.engelleyen:
         raise ValueError("Hatalı veriyle hesap yapılmaz: "
@@ -276,11 +309,7 @@ def simule_et(v: Veri, a: Ayarlar) -> Sonuc:
 
     # ---------------- Tedarikçi borçları ----------------
     for _, r in T["3_Tedarikci_Borclari"].iterrows():
-        d = gi(r["Vade Tarihi"])
-        ertelenebilir = r["Kritik Tedarikçi"] != "Evet" and r["Ödeme Aracı"] != "Verilen Çek"
-        if a.borc_erteleme and ertelenebilir:
-            d += int(r["Maks. Erteleme (Gün)"])
-        d = max(d, 0)
+        d = tedarikci_odeme_gunu(r, bas, a.borc_erteleme)
         if d < G:
             ekle_cikis(KAT_TEDARIK, d, r["Tutar"], r["Para Birimi"])
 
@@ -481,4 +510,30 @@ def sinir_testleri(v: Veri, a: Ayarlar):
         ekle("Yönetim aksiyonları hiç gerçekleşmezse", "7_Yonetim_Aksiyonlari",
              lambda d: (d["Kullanılsın"] == "Evet") & (d["Gerçekleşme İhtimali (%)"] > 0),
              "Gerçekleşme İhtimali (%)", 0)
+    return sonuc
+
+
+SATIS_DUSUS_ORANLARI = (10, 20, 30)  # yüzde
+
+
+def satis_tahmini_var(v: Veri, gun: int) -> bool:
+    """Projeksiyonun değdiği aylarda sıfırdan büyük satış tahmini var mı?"""
+    bas, bitis = v.analiz_tarihi, v.analiz_tarihi + timedelta(days=gun - 1)
+    return any((bas.year, bas.month) <= (r["Ay"].year, r["Ay"].month) <= (bitis.year, bitis.month)
+               and r["Beklenen Tahsilat"] > 0
+               for _, r in v.tablolar["8_Satis_Tahmini"].iterrows())
+
+
+def satis_dususu_testleri(v: Veri):
+    """Yeni satış tahsilatı tüm aylarda ve para birimlerinde %10 / %20 / %30 azalırsa:
+    [(oran, değiştirilmiş veri), ...].
+
+    Satır silinmez, yalnız tutar küçülür; aynı tohumla rastgele sayılar aynı kalır. Asıl veri değişmez.
+    """
+    df = v.tablolar["8_Satis_Tahmini"]
+    sonuc = []
+    for oran in SATIS_DUSUS_ORANLARI:
+        yeni = df.copy()
+        yeni["Beklenen Tahsilat"] = df["Beklenen Tahsilat"] * (1 - oran / 100)
+        sonuc.append((oran, Veri(v.parametre, {**v.tablolar, "8_Satis_Tahmini": yeni}, v.bulgular)))
     return sonuc
