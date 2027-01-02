@@ -68,6 +68,16 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .olgu dt {{ font-size: .9rem; color: {C['muted']}; }}
 .olgu dd {{ margin: 2px 0 0 0; font-size: 1.9rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere;
             font-variant-numeric: tabular-nums; }}
+.ozet {{ display: flex; flex-wrap: wrap; column-gap: 56px; }}
+.olgu.zaman {{ gap: 12px 24px; }}
+.olgu.zaman div + div {{ border-left: 2px solid {C['line']}; padding-left: 24px; }}
+.vade-baslik {{ font-size: .9rem; color: {C['muted']}; margin-top: 16px; }}
+.karar ul.vadeler {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0 0; padding: 0; list-style: none; }}
+.karar li.vade {{ display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 8px 14px;
+                  border: 1px solid {C['line']}; border-radius: 12px; font-size: .95rem;
+                  font-variant-numeric: tabular-nums; }}
+.karar li.vade b {{ font-size: 1.25rem; }}
+.karar li.vade.secili {{ border: 2px solid {C['blue']}; }}
 .karar p {{ font-size: 1rem; line-height: 1.55; margin: 0; max-width: 52rem; }}
 .karar p.karar-notu {{ margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: #FFF4E0;
                         color: #6B4000; }}
@@ -129,6 +139,7 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
     .karar {{ padding: 20px 18px; }}
     .karar h2 {{ font-size: 1.5rem; }}
     .olgu dd {{ font-size: 1.5rem; }}
+    .olgu.zaman div + div {{ border-left: 0; padding-left: 0; }}
     .kpi {{ padding: 16px 14px; }}
     .belirsizlik div {{ grid-template-columns: minmax(0, 1fr); gap: 4px; }}
     .tablo td:has(.alt) {{ min-width: 10rem; }}

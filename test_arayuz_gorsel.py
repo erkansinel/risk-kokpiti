@@ -47,7 +47,10 @@ def test_sirket_verisinde_ornek_rozeti_yok(tmp_path):
 def test_grafiklerde_medyan_baskin_ve_lejant_altta(tmp_path):
     at = _uygulama(tmp_path)
     grafikler = [json.loads(g.proto.spec) for g in at.get("plotly_chart")]
-    assert len(grafikler) == 3
+    yuzeyler = [g for g in grafikler if g["data"][0]["type"] == "surface"]
+    grafikler = [g for g in grafikler if g not in yuzeyler]
+    assert len(grafikler) == 4 and len(yuzeyler) == 1
+    assert "0 ₺" in yuzeyler[0]["layout"]["scene"]["zaxis"]["ticktext"]
     projeksiyon = grafikler[0]
     cizgiler = {t["name"]: t["line"] for t in projeksiyon["data"] if t.get("name")}
     medyan = cizgiler["Medyan (kaynaklarla)"]
@@ -55,7 +58,7 @@ def test_grafiklerde_medyan_baskin_ve_lejant_altta(tmp_path):
     assert all(c.get("width", 0) < medyan["width"] for ad, c in cizgiler.items() if not ad.startswith("Medyan"))
     assert cizgiler["Kaynaksız medyan"]["dash"] == "dash"
     assert projeksiyon["layout"]["legend"]["y"] < 0
-    for g in grafikler:
+    for g in [g for g in grafikler if g["layout"]["yaxis"].get("ticksuffix") != "%"]:  # olasılık grafiği para ekseni değil
         assert g["layout"]["yaxis"]["ticktext"] and "0 ₺" in g["layout"]["yaxis"]["ticktext"]
 
 

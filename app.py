@@ -7,7 +7,7 @@ import hashlib
 import html
 import io
 import os
-from dataclasses import astuple
+from dataclasses import astuple, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +20,7 @@ import veri as V
 from motor import AKIS_KATEGORILERI, KAT_AKSIYON, KAT_KUR, KAT_LIMIT, KAT_LIMIT_FAIZ, Ayarlar, alarm_seviyesi, donem_disina_ertelenen, eksik_satis_aylari, hata_payi, risk_duzeyi, satis_dususu_testleri, satis_tahmini_var, segment_korelasyonu, simule_et, sinir_testleri
 from sablon import ORNEK_UNVAN, sablon_olustur
 from stil import C, CSS, FONT, KATEGORI_RENK, eksen_yazisi
+from hikaye import donum_noktasi, hikaye_html
 
 st.set_page_config(page_title="Likidite Kokpiti", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -30,6 +31,7 @@ AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki",
 PLOT_CFG = {"displayModeBar": False, "responsive": True}
 # ornek_baslat.bat ayarlar: varsayılan Excel'e bakılmaz, dosya yüklenemez
 ORNEK_MODU = os.environ.get("KOKPIT_ORNEK") == "1"
+KIYAS_VADELERI = (90, 180, 365)  # karar kartında yan yana gösterilen projeksiyon süreleri (gün)
 
 
 # ============================================================
@@ -77,7 +79,7 @@ def olcut(sn, kaynakli):
 @st.cache_data(show_spinner=False, max_entries=120)
 def sinir_olcutu(anahtar, _veri, ayar_tuple):
     sn = simule_et(_veri, Ayarlar(*ayar_tuple))
-    return olcut(sn, ayar_tuple[-1] and sn.aksiyonsuz_kaynak_var)
+    return olcut(sn, Ayarlar(*ayar_tuple).kaynak_kullan and sn.aksiyonsuz_kaynak_var)
 
 
 # Satış düşüşü karşılaştırması yalnız istenince hesaplanır; senaryo matrisleri saklanmaz
@@ -182,6 +184,15 @@ with c4:
 # ============================================================
 # Veri
 # ============================================================
+def dosya_degisimini_izle(icerik):
+    """Dosya içeriği her değiştiğinde sayaç artar; kur onayı kutusu bu sayaca bağlı olduğu için boş gelir.
+    Eski dosyaya geri dönmek eski onayı geri getirmez."""
+    imza = None if icerik is None else hashlib.md5(icerik).hexdigest()
+    if st.session_state.get("dosya_imzasi", "") != imza:
+        st.session_state.dosya_imzasi = imza
+        st.session_state.dosya_surumu = st.session_state.get("dosya_surumu", 0) + 1
+
+
 def dur(baslik, cozum):
     st.error(f"**Sonuç üretilmedi.** {baslik}\n\n**Çözüm:** {cozum}")
     st.stop()
@@ -224,13 +235,23 @@ elif yuklenen is not None:
     ham = yuklenen.getvalue()
     kaynak, anahtar, ad = ham, hashlib.md5(ham).hexdigest(), f"Yüklenen dosya ({yuklenen.name})"
 elif os.path.exists(VARSAYILAN_YOL):
-    kaynak, anahtar, ad = VARSAYILAN_YOL, f"{VARSAYILAN_YOL}:{os.path.getmtime(VARSAYILAN_YOL)}", f"Varsayılan dosya ({VARSAYILAN_YOL})"
+    # içerik aşağıda bir kez okunur; anahtar dosya zamanından değil içerikten türetilir
+    kaynak, anahtar, ad = None, None, f"Varsayılan dosya ({VARSAYILAN_YOL})"
 else:
+    dosya_degisimini_izle(None)
     dur(f"Varsayılan Excel bulunamadı: `{VARSAYILAN_YOL}`. Uygulama bu dosyayı kendisi oluşturmaz.",
         "Yukarıdaki üç adımı izleyin: boş şablonu indirip doldurun ve yükleyin. Yalnızca denemek için "
         "**Sentetik örneği aç** düğmesine basın. Dosyayı varsayılan yola koyarsanız sayfayı yenileyin (F5).")
 
 try:
+    if kaynak is None:  # varsayılan dosya: önbellek, simülasyon ve kur onayı bu tek okumadan beslenir
+        try:
+            kaynak = Path(VARSAYILAN_YOL).read_bytes()
+        except OSError as e:  # kilitli veya bu arada silinmiş / taşınmış
+            dosya_degisimini_izle(None)
+            raise V.SablonHatasi(f"Excel dosyası açılamadı: {e}")
+        anahtar = hashlib.md5(kaynak).hexdigest()
+    dosya_degisimini_izle(kaynak)
     v = veriyi_oku(kaynak, anahtar)
 except Exception as e:  # şema eksik, dosya kilitli/bozuk, beklenmeyen sayfa düzeni
     neden = str(e) if isinstance(e, V.SablonHatasi) else f"Beklenmeyen dosya düzeni ({type(e).__name__}: {e})"
@@ -246,9 +267,21 @@ if v.engelleyen:
              + "\n".join(f"- **{b.sayfa}**: {b.mesaj.rstrip('.')}. *Düzeltme:* {b.duzeltme}" for b in v.engelleyen))
     st.stop()
 
+# Olağandışı kur: değer düzeltilmez; bu dosya ve bu kur değerleri için açık onay olmadan sonuç gösterilmez.
+# Kurlar dosyanın içindedir: dosya veya kur değişince sayaç artar ve kutu yeniden boş gelir.
+if v.kur_uyarilari:
+    degerler = " · ".join(f"{a.removesuffix(' Kuru')} = {V.kur_yazisi(x)}" for a, x in v.kur_onay_anahtari)
+    st.warning("**Olağandışı döviz kuru.** Ondalık ayracı hatası olabilir (ör. 46,25 yerine 4625). Değer "
+               "değiştirilmedi.\n\n" + "\n".join(f"- {m}" for m in v.kur_uyarilari))
+    if not st.checkbox(f"{degerler} doğru; bu dosya için bu değerlerle hesapla",
+                       key=f"kur_onayi|{st.session_state.dosya_surumu}"):
+        dur(f"{ad} için kur onayı verilmedi.",
+            "Kur yanlışsa Excel'de 0_Parametreler sayfasında düzeltip kaydedin ve sayfayı yenileyin ya da yeniden "
+            "yükleyin. Değer doğruysa yukarıdaki kutuyu işaretleyin.")
+
 ayar = Ayarlar(iterasyon=iterasyon, gun=gun, tohum=st.session_state.tohum, borc_erteleme=borc_erteleme,
                rho_piyasa=rho_m, rho_segment=rho_s, kur_artis=kur_artis, kur_oynaklik=kur_vol,
-               kaynak_kullan=kaynak_kullan)
+               kaynak_kullan=kaynak_kullan, kur_onayi=v.kur_onay_anahtari)
 with st.spinner(f"Hesaplanıyor: {ad} · {gun} gün · {tl(iterasyon)} senaryo"):
     s = simulasyon(anahtar, v, astuple(ayar))
 
@@ -320,6 +353,8 @@ if not any(len(df) for df in v.tablolar.values()):
 
 risk_etiket = f"{risk_duzeyi(temerrut)} risk"
 rapor = s.kaynak_raporu
+if not kaynak_kullan:  # kaynaklar kapalıyken kredi limiti gösterilmez
+    rapor = rapor[rapor["Grup"] != "Kredi Limiti"]
 kullanilan = rapor[rapor["Kullanılma Olasılığı"] >= 20].sort_values("İlk Kullanım Günü")
 sira_html = "".join(
     f"<li><b>{r['Kaynak']}</b> — {tl_kisa(r['Medyan Kullanım'])} ₺, ~{tarih_str(r['İlk Kullanım Günü'])} "
@@ -366,7 +401,7 @@ elif seviye == "sari":
     etiket, renk = "▲ Sarı alarm", C["amber"]
     if kaynakli:
         baslik = "Kaynak planı devreye alınmalı."
-        metin = ((f"Kaynak kullanılmazsa kötü senaryoda nakit <b>{tarih_str(ilk_ihtiyac)}</b> tarihinde tamponun altına iniyor; "
+        metin = (("Kaynak kullanılmazsa kötü senaryoda nakit tamponun altına iniyor; "
                   if ilk_ihtiyac is not None else
                   "Kaynak kullanılmazsa bazı senaryolarda, farklı günlerde, nakit tamponun altına iniyor; ")
                  + f"kötü senaryoda gereken ek kaynak <b>{tl(ihtiyac_p95)} ₺</b>. Aşağıdaki kaynak planı uygulanırsa "
@@ -384,16 +419,18 @@ else:
               if kaynakli else
               "Girilen veriler ve aşağıdaki varsayımlar altında bakiye eksiye düşmüyor (günlük %5 çizgisi). ")
              + f"Dönem sonu medyan beklentisi <b>{tl(kapanis)} ₺</b>. Bu bir güvence değildir.")
-# Kartta tek tarih: gösterilen seride önce medyanın, sonra kötü senaryonun eksiye düştüğü gün
-if ilk_kriz is not None:
-    tarih_basligi, tarih_degeri = "Medyan nakit eksiye düşüyor", tarih_str(ilk_kriz)
-elif ilk_risk is not None:
-    tarih_basligi, tarih_degeri = "Kötü senaryoda nakit eksiye düşüyor", tarih_str(ilk_risk)
-elif ilk_ihtiyac is not None:
-    tarih_basligi, tarih_degeri = "Kaynak kullanılmazsa tampon altı (kötü senaryo)", tarih_str(ilk_ihtiyac)
+# Tek zaman çizgisi: kartta geçen bütün kritik günler, hangi seriye ait olduğu yazılarak tarih sırasıyla
+ek = " (kaynaklarla)" if kaynakli else ""
+adimlar = [(ilk_ihtiyac, "Kötü senaryo: " + ("tampon altı" if tampon > 0 else "nakit eksi")
+            + (" (kaynak kullanılmazsa)" if kaynakli else ""))] if kaynakli or tampon > 0 else []
+adimlar += [(ilk_risk, f"Kötü senaryo: nakit eksi{ek}"), (ilk_kriz, f"Medyan senaryo: nakit eksi{ek}")]
+adimlar = sorted(((g, ad_) for g, ad_ in adimlar if g is not None), key=lambda x: x[0])
+if adimlar:
+    zaman = "".join(f"<div><dt>{ad_}</dt><dd>{tarih_str(g)}</dd></div>" for g, ad_ in adimlar)
 else:
-    tarih_basligi = "Kritik tarih"
-    tarih_degeri = "Senaryoya göre değişiyor" if temerrut > 0 or ihtiyac_p95 > 0 else "Dönem içinde yok"
+    zaman = ("<div><dt>Kritik tarih</dt><dd>"
+             + ("Senaryoya göre değişiyor" if temerrut > 0 or ihtiyac_p95 > 0 else "Dönem içinde yok")
+             + "</dd></div>")
 if kaynakli and seviye == "kirmizi":
     tutar_basligi, tutar_degeri = "Kaynaklar sonrası kalan açık (kötü senaryo)", kalan_acik
 else:
@@ -408,13 +445,30 @@ if kayan:
         f"<b>{tl(kayan['tutar'])} ₺</b> (analiz günü kuruyla), dönem sonrasına kaydı ({aralik}). Borç devam ediyor; "
         "bu ekrandaki sonuçlar bu ödemeyi içermez.</p>")
 
+# Aynı veri ve ayarlarla farklı sürelerde temerrüt: kısa ufuk uzun vadedeki riski gizlemesin
+vade_html, eksik_vade, vade_degerleri = [], False, {}
+with st.spinner("Vade karşılaştırması hesaplanıyor…"):
+    for g in sorted({*KIYAS_VADELERI, gun}):
+        t_vade = temerrut if g == gun else sinir_olcutu(f"{anahtar}|vade-{g}", v, astuple(replace(ayar, gun=g)))[0]
+        vade_degerleri[g] = t_vade
+        yildiz = "*" if eksik_satis_aylari(v, g) else ""
+        eksik_vade = eksik_vade or bool(yildiz)
+        secili = " secili" if g == gun else ""
+        vade_html.append(f"<li class='vade{secili}'><span>{g} gün{yildiz}</span><b>{yuzde(t_vade, 1)}</b>"
+                         f"<span>{risk_duzeyi(t_vade)}</span></li>")
+vade_blogu = (f"<div class='vade-baslik'>Süreye göre temerrüt olasılığı{' (kaynaklarla)' if kaynakli else ''}</div>"
+              f"<ul class='vadeler'>{''.join(vade_html)}</ul>"
+              + ("<div class='vade-baslik'>* Bazı aylarda satış tahmini yok; o aylarda yeni satış sıfır sayılır.</div>"
+                 if eksik_vade else ""))
+
 rozetler = (f"<span class='seviye'>{etiket}</span><span class='rozet'>Temerrüt riski: {risk_duzeyi(temerrut)} "
             f"({yuzde(temerrut, 1)})</span>"
             + ("<span class='rozet'>Örnek veri · şirketinize ait değil</span>" if ornek_verisi else "")
             + (f"<span class='rozet'>{len(onemli)} veri notu aşağıda</span>" if onemli else ""))
 st.markdown(f"<section class='karar' style='--tc:{renk}' aria-label='Nakit kararı'><div class='rozetler'>{rozetler}</div>"
-            f"<h2>{baslik}</h2><dl class='olgu'><div><dt>{tarih_basligi}</dt><dd>{tarih_degeri}</dd></div>"
-            f"<div><dt>{tutar_basligi}</dt><dd>{tl(tutar_degeri)} ₺</dd></div></dl><p>{metin}</p>"
+            f"<h2>{baslik}</h2><div class='ozet'><dl class='olgu zaman'>{zaman}</dl>"
+            f"<dl class='olgu'><div><dt>{tutar_basligi}</dt><dd>{tl(tutar_degeri)} ₺</dd></div></dl></div><p>{metin}</p>"
+            + vade_blogu
             + (f"<p class='karar-notu'><b>Eksik satış tahmini:</b> {eksik_satis_notu}</p>" if eksik_satis_notu else "")
             + erteleme_notu + "</section>", unsafe_allow_html=True)
 kaynak_ve_notlar()
@@ -429,10 +483,17 @@ def kpi(baslik, deger, birim, not_):
 
 
 net = kapanis - s.baslangic_nakdi
+# Kredi nakit değildir: ana tutara eklenmez; yalnız kaynaklar açıkken koşullu üst sınır olarak yazılır
+acilis_notu = "Bloke tutarlar düşülmüş nakit"
+if kaynak_kullan and s.limit_olasi > 0:
+    acilis_notu += (f"<br>Koşullu ek kredi: en fazla {tl_kisa(s.limit_olasi)} ₺. Banka limiti kesebilir; "
+                    "garanti değildir.")
 if ihtiyac_p95 > 0:
     ihtiyac_kpi = kpi("Finansman ihtiyacı (kötü senaryo)", tl_kisa(ihtiyac_p95), "TRY",
-                      (f"Başlangıç: {ilk_ihtiyac}. gün ({tarih_str(ilk_ihtiyac)})" if ilk_ihtiyac is not None
-                       else "Açık günü senaryoya göre değişiyor") + f" · medyan {tl_kisa(ihtiyac_p50)}")
+                      (f"Kötü senaryoda ilk açık: {tarih_str(ilk_ihtiyac)}" if ilk_ihtiyac is not None
+                       else "Açık günü senaryoya göre değişiyor")
+                      + (f" · medyan senaryoda {tl_kisa(ihtiyac_p50)}" if ihtiyac_p50 > 0
+                         else " · senaryoların en az yarısında ek kaynak gerekmiyor"))
 else:
     ihtiyac_kpi = kpi("Finansman ihtiyacı", "0", "TRY", "Tampon kötü senaryoda bile korunuyor")
 st.markdown("<div class='olcutler'>"
@@ -442,8 +503,7 @@ st.markdown("<div class='olcutler'>"
     + kpi("Dönem sonu nakit (medyan)", tl_kisa(kapanis), "TRY",
           f"{'Artış +' if net >= 0 else 'Azalış '}{tl_kisa(net)} net"
           + (f" · {tl_kisa(acik_kredi)} açık kredi" if acik_kredi > 0 else ""))
-    + kpi("Başlangıç likiditesi", tl_kisa(s.baslangic_nakdi + s.limit_kapasitesi), "TRY",
-          f"Nakit {tl_kisa(s.baslangic_nakdi)} + boş limit {tl_kisa(s.limit_kapasitesi)}")
+    + kpi("Açılış nakdi", tl_kisa(s.baslangic_nakdi), "TRY", acilis_notu)
     + "</div>", unsafe_allow_html=True)
 
 
@@ -462,116 +522,6 @@ def tablo(basliklar, satirlar, sayisal=(), temel_ilk=False):
     st.markdown(f"<div class='tablo' tabindex='0' role='region' aria-label='Tablo: {basliklar[0]}'><table><thead><tr>{bas_}</tr></thead><tbody>{govde}</tbody></table></div>",
                 unsafe_allow_html=True)
 
-
-# ============================================================
-# Kaynak planı
-# ============================================================
-bolum("Kaynak planı", "Model kaynakları bu sırayla kullanır: önce en ucuz limit, sonra öncelik sırasına göre aksiyonlar. "
-      "<b>Kullanıldığında</b> sütunları yalnız o kaynağın kullanıldığı senaryoların medyanıdır; tüm senaryolardan "
-      "beklenen tutar değildir. Kullanılma olasılığı düşükse tutar yüksek görünse de kaynak çoğu senaryoda hiç "
-      "kullanılmaz. Yönetim aksiyonu kullanılınca net tutarın tamamı gelir."
-      + ("" if kaynakli or not len(rapor) else " Kaynak kullanımı Varsayımlar menüsünden kapatılmış."))
-if not len(rapor):
-    st.markdown("Excel'de kredi limiti veya yönetim aksiyonu tanımlanmamış (6_Kredi_Limitleri, 7_Yonetim_Aksiyonlari).")
-else:
-    satirlar = []
-    for _, r in rapor.iterrows():
-        olas = r["Kullanılma Olasılığı"] if kaynakli else 0
-        kullanildi = kaynakli and pd.notna(r["İlk Kullanım Günü"])
-        satirlar.append((
-            f"<b>{html.escape(str(r['Kaynak']))}</b><span class='alt'>{html.escape(str(r['Grup']))} · "
-            f"{html.escape(str(r['Koşul']))}</span>",
-            f"{tl_kisa(r['Kapasite'])} ₺",
-            yuzde(olas),
-            f"{tl_kisa(r['Medyan Kullanım'])} ₺" if kullanildi else "—",
-            tarih_str(r["İlk Kullanım Günü"]) if kullanildi else "—"))
-    tablo(["Kaynak", "Kapasite", "Kullanılma olasılığı", "Kullanıldığında medyan tutar",
-           "Kullanıldığında medyan ilk gün"], satirlar,
-          sayisal=(1, 2, 3, 4))
-
-# ============================================================
-# Belirsizlikler ve sınır testi
-# ============================================================
-T = v.tablolar
-banka, alacak = T["1_Banka_ve_Kasa"], T["2_Musteri_Alacaklari"]
-
-
-def tl_karsiligi(df, kolon):
-    return float(sum(r[kolon] * v.kur(r["Para Birimi"]) for _, r in df.iterrows()))
-
-
-doviz_mevduat = banka[(banka["Para Birimi"] != "TRY") & (banka["Bakiye"] > banka["Bloke Tutar"])]
-doviz_akis = any((df["Para Birimi"] != "TRY").any() for df in T.values() if "Para Birimi" in df.columns)
-gecmis = alacak[(alacak["Vade Tarihi"] < bas) & (alacak["Tahsilat İhtimali (%)"] > 0)] if len(alacak) else alacak
-
-kritik = []
-if len(doviz_mevduat):
-    kritik.append("**Döviz bozdurma (onaylanmamış):** TL yetmediğinde döviz mevduatı o günün kuruyla, masraf ve "
-                  "kur makası olmadan bozdurulmuş sayılır.")
-if doviz_akis:
-    kritik.append("**Kur (doğrulanamaz):** artış ve oynaklık sizin seçtiğiniz varsayımdır; kur şoku piyasa krizinden "
-                  "bağımsızdır, döviz tahsilatı alındığı gün TL'ye çevrilmiş sayılır.")
-if len(gecmis):
-    kritik.append(f"**Vadesi geçmiş alacak:** {len(gecmis)} kalem ({tl_kisa(tl_karsiligi(gecmis, 'Tutar'))} ₺) girilen "
-                  "ihtimal ve gecikmeyle, en erken ertesi gün tahsil edilebilir sayılır.")
-if kaynak_kullan:
-    lim = T["6_Kredi_Limitleri"]
-    if len(lim):
-        f = lim[lim["Limit Türü"].isin(["Faktoring", "Çek İskonto"]) & (lim["Kullanılsın"] == "Evet")]
-        bos = float((f["Toplam Limit (TRY)"] - f["Kullanılan (TRY)"]).clip(lower=0).sum())
-        if bos > 0:
-            kritik.append(f"**Faktoring / çek iskonto:** {tl_kisa(bos)} ₺ limit, eldeki alacak tutarıyla "
-                          "sınırlanmadan kullanılabilir sayılır.")
-    akt = T["7_Yonetim_Aksiyonlari"]
-    if len(akt) and (akt["Kullanılsın"] == "Evet").any():
-        kritik.append("**Yönetim aksiyonları:** girdiğiniz ihtimalle, krizden bağımsız gerçekleşir; ihtiyaç doğunca "
-                      "tutarın tamamı aynı gün gelir.")
-if borc_erteleme:
-    kritik.append("**Tedarikçi ertelemesi açık (iyimser):** ertelenebilir borçların tamamında azami süre "
-                  "kabul edilmiş sayılır.")
-if kritik:
-    bolum("Kritik belirsizlikler", "Sonuç bu varsayımlara bağlı.")
-    st.markdown("<dl class='belirsizlik'>" + "".join(
-        "<div><dt>{}</dt><dd>{}</dd></div>".format(bas_k, m[:1].upper() + m[1:])
-        for bas_k, m in (k.replace("**", "").split(": ", 1) for k in kritik))
-        + "</dl>", unsafe_allow_html=True)
-
-testler = sinir_testleri(v, ayar)
-if testler:
-    olcumler = [("Ekrandaki temel sonuç", olcut(s, kaynakli))] + [
-        (ad, sinir_olcutu(f"{anahtar}|{ad}", veri_x, astuple(ayar))) for ad, veri_x in testler]
-    bolum("Bir varsayım hiç tutmazsa ne olur?",
-          "Uç durum testidir, tahmin değildir. Her satır yalnız tek bir varsayımı değiştirir; etkiler toplanmaz. "
-          "Döviz masrafı ve kur makası için elde veri olmadığından etkisi hesaplanmadı.")
-    st.markdown(
-        f"Üstteki **finansman ihtiyacı ({tl_kisa(ihtiyac_p95)} ₺)** ile aşağıdaki **kalan açık "
-        f"({tl_kisa(kalan_acik)} ₺)** farklı sorulardır. İhtiyaç, hiç kaynak kullanmadan nakdi "
-        f"{tl_kisa(tampon)} ₺ tamponun üzerinde tutmak için gereken paradır. Kalan açık, "
-        + ("limit ve aksiyonlar kullanıldıktan sonra " if kaynakli else "kaynak kullanılmadığında ")
-        + "bakiyenin sıfırın altında kalan en derin kısmıdır. İkisi de senaryoların %95'ini kapsayan değerdir.")
-    tablo(["Durum", "Temerrüt olasılığı", "Kalan açık (sıfıra göre, kötü senaryo)"],
-          [(ad, yuzde(t, 1), f"{tl_kisa(acik)} ₺") for ad, (t, acik) in olcumler], sayisal=(1, 2), temel_ilk=True)
-
-
-# ============================================================
-# Satış düşüşü karşılaştırması (isteğe bağlı)
-# ============================================================
-bolum("Satış tahsilatı düşerse")
-if st.toggle("%10, %20 ve %30 düşüşü karşılaştır", False, key="satis_dususu",
-             help="Yalnız açıkken hesaplanır. Tüm aylarda ve para birimlerinde yeni satış tahsilatı aynı oranda "
-                  "azaltılır; diğer veriler, ayarlar ve senaryo seti aynı kalır."):
-    if not satis_tahmini_var(v, gun):
-        st.info("Bu projeksiyon döneminde sıfırdan büyük satış tahmini yok; düşürülecek tahsilat bulunmuyor.")
-    else:
-        satirlar = [("Temel durum", (temerrut, kalan_acik, kapanis))] + [
-            (f"Satış tahsilatı {yuzde(oran)} düşük",
-             dusus_olcutu(f"{anahtar}|satis-{oran}", veri_x, astuple(ayar)))
-            for oran, veri_x in satis_dususu_testleri(v)]
-        tablo(["Durum", "Temerrüt olasılığı", "Kalan açık (kötü senaryo)", "Dönem sonu nakit (medyan)"],
-              [(ad, yuzde(t, 1), f"{tl_kisa(acik)} ₺", f"{tl_kisa(son)} ₺") for ad, (t, acik, son) in satirlar],
-              sayisal=(1, 2, 3), temel_ilk=True)
-        if eksik_satis_notu:
-            st.caption("Satış tahmini girilmemiş aylar zaten sıfır sayılır; düşüş yalnız girilen tutarlara uygulanır.")
 
 # ============================================================
 # Grafik yardımcıları
@@ -644,11 +594,226 @@ if ilk_risk is not None:  # yazı çizim alanının üstünde durur; tarih sağd
     fig.add_annotation(x=x[ilk_risk], y=1, yref="paper", yanchor="bottom", showarrow=False,
                        xanchor="left" if ilk_risk < gun / 2 else "right",
                        text=f"{tarih_str(ilk_risk)}: kötü senaryoda eksi", font=dict(color=C["red"], size=13))
+dip = int(np.argmin(p5))
+if p5[dip] < p5[0]:  # kötü senaryonun dibi: eksen ölçeğinden okumaya gerek kalmasın
+    fig.add_annotation(x=x[dip], y=p5[dip], text=f"En düşük {tl_kisa(p5[dip])} ₺ · {tarih_str(dip)}",
+                       showarrow=True, arrowcolor=C["red"], arrowwidth=1, ax=-90 if dip > gun / 2 else 90, ay=-28,
+                       bgcolor="rgba(255,255,255,0.92)", font=dict(size=13, color=C["red"]))
 ortak_layout(fig, 440, hovermode="x unified", legend=lejant())
-fig.update_xaxes(tickformat="%d.%m", hoverformat="%d.%m.%Y", nticks=6)
+fig.update_xaxes(tickformat="%d.%m.%y", hoverformat="%d.%m.%Y", nticks=6)
 para_ekseni(fig, min(p5.min(), h50.min() if kaynakli else 0), max(p95.max(), tampon))
 fig.update_layout(margin=dict(t=36, b=10, l=10, r=10))
 st.plotly_chart(fig, width="stretch", config=PLOT_CFG)
+
+bolum("Nakit ne zaman tükenir?",
+      "Her tarih için, o güne kadar en az bir gün eksi bakiye görmüş senaryoların payı. Süre kartındaki 90 ve 180 "
+      "günlük değerler o süreyle ayrı hesaplandığından küçük fark gösterebilir.")
+tukenme = go.Figure()
+if kaynakli:
+    tukenme.add_trace(go.Scatter(x=x, y=np.logical_or.accumulate(s.bakiye_ham < 0, axis=1).mean(axis=0) * 100,
+                                 name="Kaynak kullanılmadan", line=dict(color=C["slate"], width=1.8, dash="dash"),
+                                 hovertemplate="%{y:.1f}%"))
+birikimli = np.logical_or.accumulate(B < 0, axis=1).mean(axis=0) * 100
+tukenme.add_trace(go.Scatter(x=x, y=birikimli, name="Kaynaklarla" if kaynakli else "Eksiye düşmüş senaryolar",
+                             line=dict(color=C["red"], width=3), hovertemplate="<b>%{y:.1f}%</b>"))
+ortak_layout(tukenme, 300, hovermode="x unified", legend=lejant())
+tukenme.update_xaxes(tickformat="%d.%m.%y", hoverformat="%d.%m.%Y", nticks=6)
+tukenme.update_yaxes(rangemode="tozero", ticksuffix="%")
+st.plotly_chart(tukenme, width="stretch", config=PLOT_CFG, key="tukenme")
+
+with st.expander("Nakit hikayesi (animasyon)"):
+    noktalar = [donum_noktasi(
+        0, C["blue"], "Başlangıç", f"Açılışta {tl_kisa(s.baslangic_nakdi)} ₺ nakit var",
+        (f"Ayrıca en fazla {tl_kisa(s.limit_olasi)} ₺ koşullu kredi görünüyor. Bu nakit değildir; banka limiti "
+         "kesebilir.") if kaynak_kullan and s.limit_olasi > 0 else "Bloke tutarlar düşülmüştür.", tarih_str(0))]
+    if tampon > 0 and ilk_ihtiyac is not None:
+        noktalar.append(donum_noktasi(
+            ilk_ihtiyac, C["amber"], "İlk uyarı", "Kötü senaryo tamponun altına iniyor",
+            ("Kaynak kullanılmazsa nakit " if kaynakli else "Nakit ") + f"{tl_kisa(tampon)} ₺ tamponun altına düşüyor.",
+            tarih_str(ilk_ihtiyac)))
+    ilk_kaynak = rapor[(rapor["Kullanılma Olasılığı"] >= 5) & rapor["İlk Kullanım Günü"].notna()]
+    if kaynakli and len(ilk_kaynak):
+        r = ilk_kaynak.sort_values("İlk Kullanım Günü").iloc[0]
+        g_ = int(r["İlk Kullanım Günü"])
+        noktalar.append(donum_noktasi(
+            g_, C["amber"], "Kaynak devrede", "Kaynak kullanımı başlıyor",
+            f"{r['Kaynak']}, {tl_kisa(r['Medyan Kullanım'])} ₺. Senaryoların {yuzde(r['Kullanılma Olasılığı'])} "
+            "kadarında gerekiyor; tarih bu senaryoların medyanıdır.", tarih_str(g_)))
+    for g_ in (90, 180):
+        if g_ < gun:
+            noktalar.append(donum_noktasi(
+                g_ - 1, C["amber"], f"{g_}. gün", f"İlk {g_} günde risk {yuzde(vade_degerleri[g_], 1)}",
+                "Bu süre içinde en az bir gün eksi bakiye görme olasılığı.", tarih_str(g_ - 1)))
+    if ilk_risk is not None:
+        noktalar.append(donum_noktasi(
+            ilk_risk, C["red"], "Kırılma", "Kötü senaryoda nakit eksiye düşüyor",
+            ("Kaynak planı uygulansa bile " if kaynakli else "Kaynak kullanılmadan ")
+            + "günlük %5 çizgisi sıfırın altına iniyor.", tarih_str(ilk_risk)))
+    if ilk_kriz is not None:
+        noktalar.append(donum_noktasi(
+            ilk_kriz, C["red"], "Medyan eksi", "Medyan senaryoda nakit eksiye düşüyor",
+            "Senaryoların yarısında bu tarihte bakiye sıfırın altında.", tarih_str(ilk_kriz)))
+    noktalar.append(donum_noktasi(
+        gun - 1, C["red"] if temerrut >= 5 else C["blue"], "Dönem sonu",
+        f"{gun} günde temerrüt olasılığı {yuzde(temerrut, 1)}",
+        (f"Kaynak kullanılmazsa {yuzde(temerrut_ham, 1)}. " if kaynakli else "")
+        + f"Kötü senaryoda {'kalan açık' if kaynakli else 'en derin açık'} {tl_kisa(kalan_acik)} ₺. "
+        f"Medyan dönem sonu nakit {tl_kisa(kapanis)} ₺.", tarih_str(gun - 1)))
+    sayfa = hikaye_html(
+        f"{v.parametre['Şirket Unvanı']} · {gun} gün · {tl(iterasyon)} senaryo · kaynaklar "
+        f"{'açık' if kaynakli else 'kapalı'}" + (" · örnek veri, şirketinize ait değil" if ornek_verisi else ""),
+        x, p50, p5, h5 if kaynakli else None, tampon, noktalar)
+    if hasattr(st, "iframe"):
+        st.iframe(sayfa, height=700)
+    else:  # eski Streamlit sürümleri
+        st.components.v1.html(sayfa, height=700, scrolling=True)
+
+with st.expander("3D görünüm: nakit yüzeyi"):
+    st.markdown("Tarih, senaryo yüzdeliği (1 en kötü, 99 en iyi; her gün için ayrı hesaplanır) ve nakit bakiyesi "
+                + ("(kaynaklarla)." if kaynakli else "(kaynak kullanılmadan).")
+                + " Yüzeyin kırmızı bölümü sıfır düzleminin altındadır. Döndürmek için sürükleyin; "
+                "kesin tutarlar için yukarıdaki grafiği kullanın.")
+    yuzdelikler = np.arange(1, 100, 2)
+    yuzey = np.percentile(B, yuzdelikler, axis=0)
+    alt, ust = min(float(yuzey.min()), -1.0), max(float(yuzey.max()), 1.0)
+    sifir = -alt / (ust - alt)  # renk sınırı tam sıfırda: altı kırmızı, üstü mavi
+    uc = go.Figure(go.Surface(
+        x=x, y=yuzdelikler, z=yuzey, cmin=alt, cmax=ust, showscale=False,
+        colorscale=[[0, "#7A1712"], [sifir, "#E0756B"], [sifir, "#A9CBEF"], [1, "#0B4A8F"]],
+        hovertemplate="%{x|%d.%m.%Y}<br>Yüzdelik %{y}<br><b>%{z:,.0f} ₺</b><extra></extra>"))
+    uc.add_trace(go.Surface(x=[x[0], x[-1]], y=[1, 99], z=[[0, 0], [0, 0]], opacity=0.3, showscale=False,
+                            colorscale=[[0, C["red"]], [1, C["red"]]], hoverinfo="skip"))
+    adim = 10 ** np.floor(np.log10((ust - alt) / 4))
+    adim *= next(k for k in (1, 2, 2.5, 5, 10) if k * adim >= (ust - alt) / 4)
+    degerler = np.arange(np.floor(alt / adim), np.ceil(ust / adim) + 1) * adim
+    uc.update_layout(
+        height=560, font=dict(family=FONT, size=13, color=C["text"]), paper_bgcolor=C["card"],
+        margin=dict(t=0, b=0, l=0, r=0), separators=",.",
+        scene=dict(
+            xaxis=dict(title="Tarih", tickformat="%m.%y", nticks=6),
+            yaxis=dict(title="Senaryo", tickvals=[5, 50, 95], ticktext=["Kötü %5", "Medyan", "İyi %95"]),
+            zaxis=dict(title="Nakit", tickvals=degerler.tolist(), ticktext=[eksen_yazisi(d) for d in degerler]),
+            aspectmode="manual", aspectratio=dict(x=1.5, y=1, z=0.75),
+            camera=dict(eye=dict(x=-1.35, y=-1.75, z=0.75))))
+    st.plotly_chart(uc, width="stretch", config=PLOT_CFG, key="nakit_yuzeyi")
+
+# ============================================================
+# Kaynak planı
+# ============================================================
+bolum("Kaynak planı", "Model kaynakları bu sırayla kullanır: önce en ucuz limit, sonra öncelik sırasına göre aksiyonlar. "
+      "<b>Kullanıldığında</b> sütunları yalnız o kaynağın kullanıldığı senaryoların medyanıdır; tüm senaryolardan "
+      "beklenen tutar değildir. Kullanılma olasılığı düşükse tutar yüksek görünse de kaynak çoğu senaryoda hiç "
+      "kullanılmaz. Yönetim aksiyonu kullanılınca net tutarın tamamı gelir."
+      + ("" if kaynakli or not len(rapor) else " Kaynak kullanımı Varsayımlar menüsünden kapatılmış.")
+      + (" Kullanılma olasılığı en yüksek 5 kaynak açıkta; diğerleri tablonun altındadır." if len(rapor) > 5 else ""))
+if not len(rapor):
+    st.markdown("Excel'de kredi limiti veya yönetim aksiyonu tanımlanmamış (6_Kredi_Limitleri, 7_Yonetim_Aksiyonlari)."
+                if not len(s.kaynak_raporu) else "Kaynak kullanımı kapalı; kredi limitleri gösterilmiyor.")
+else:
+    satirlar = {}
+    for i, r in rapor.iterrows():
+        olas = r["Kullanılma Olasılığı"] if kaynakli else 0
+        kullanildi = kaynakli and pd.notna(r["İlk Kullanım Günü"])
+        satirlar[i] = (
+            f"<b>{html.escape(str(r['Kaynak']))}</b><span class='alt'>{html.escape(str(r['Grup']))} · "
+            f"{html.escape(str(r['Koşul']))}</span>",
+            f"{tl_kisa(r['Kapasite'])} ₺",
+            yuzde(olas),
+            f"{tl_kisa(r['Medyan Kullanım'])} ₺" if kullanildi else "—",
+            tarih_str(r["İlk Kullanım Günü"]) if kullanildi else "—")
+    basliklar_ = ["Kaynak", "Kapasite", "Kullanılma olasılığı", "Kullanıldığında medyan tutar",
+                  "Kullanıldığında medyan ilk gün"]
+    # iki tabloda da modelin kullanım sırası korunur
+    one = set(rapor["Kullanılma Olasılığı"].sort_values(ascending=False, kind="stable").head(5).index)
+    tablo(basliklar_, [x for i, x in satirlar.items() if i in one], sayisal=(1, 2, 3, 4))
+    if len(satirlar) > len(one):
+        with st.expander(f"Diğer {len(satirlar) - len(one)} kaynak"):
+            tablo(basliklar_, [x for i, x in satirlar.items() if i not in one], sayisal=(1, 2, 3, 4))
+
+# ============================================================
+# Belirsizlikler ve sınır testi
+# ============================================================
+T = v.tablolar
+banka, alacak = T["1_Banka_ve_Kasa"], T["2_Musteri_Alacaklari"]
+
+
+def tl_karsiligi(df, kolon):
+    return float(sum(r[kolon] * v.kur(r["Para Birimi"]) for _, r in df.iterrows()))
+
+
+doviz_mevduat = banka[(banka["Para Birimi"] != "TRY") & (banka["Bakiye"] > banka["Bloke Tutar"])]
+doviz_akis = any((df["Para Birimi"] != "TRY").any() for df in T.values() if "Para Birimi" in df.columns)
+gecmis = alacak[(alacak["Vade Tarihi"] < bas) & (alacak["Tahsilat İhtimali (%)"] > 0)] if len(alacak) else alacak
+
+kritik = []
+if len(doviz_mevduat):
+    kritik.append("**Döviz bozdurma (onaylanmamış):** TL yetmediğinde döviz mevduatı o günün kuruyla, masraf ve "
+                  "kur makası olmadan bozdurulmuş sayılır.")
+if doviz_akis:
+    kritik.append("**Kur (doğrulanamaz):** artış ve oynaklık sizin seçtiğiniz varsayımdır; kur şoku piyasa krizinden "
+                  "bağımsızdır, döviz tahsilatı alındığı gün TL'ye çevrilmiş sayılır.")
+if len(gecmis):
+    kritik.append(f"**Vadesi geçmiş alacak:** {len(gecmis)} kalem ({tl_kisa(tl_karsiligi(gecmis, 'Tutar'))} ₺) girilen "
+                  "ihtimal ve gecikmeyle, en erken ertesi gün tahsil edilebilir sayılır.")
+if kaynak_kullan:
+    lim = T["6_Kredi_Limitleri"]
+    if len(lim):
+        f = lim[lim["Limit Türü"].isin(["Faktoring", "Çek İskonto"]) & (lim["Kullanılsın"] == "Evet")
+                & (lim["Kesilme İhtimali (%)"] < 100)]
+        bos = float((f["Toplam Limit (TRY)"] - f["Kullanılan (TRY)"]).clip(lower=0).sum())
+        if bos > 0:
+            kritik.append(f"**Faktoring / çek iskonto:** {tl_kisa(bos)} ₺ limit, eldeki alacak tutarıyla "
+                          "sınırlanmadan kullanılabilir sayılır.")
+    akt = T["7_Yonetim_Aksiyonlari"]
+    if len(akt) and (akt["Kullanılsın"] == "Evet").any():
+        kritik.append("**Yönetim aksiyonları:** girdiğiniz ihtimalle, krizden bağımsız gerçekleşir; ihtiyaç doğunca "
+                      "tutarın tamamı aynı gün gelir.")
+if borc_erteleme:
+    kritik.append("**Tedarikçi ertelemesi açık (iyimser):** ertelenebilir borçların tamamında azami süre "
+                  "kabul edilmiş sayılır.")
+if kritik:
+    bolum("Kritik belirsizlikler", "Sonuç bu varsayımlara bağlı.")
+    st.markdown("<dl class='belirsizlik'>" + "".join(
+        "<div><dt>{}</dt><dd>{}</dd></div>".format(bas_k, m[:1].upper() + m[1:])
+        for bas_k, m in (k.replace("**", "").split(": ", 1) for k in kritik))
+        + "</dl>", unsafe_allow_html=True)
+
+testler = sinir_testleri(v, ayar)
+if testler:
+    olcumler = [("Ekrandaki temel sonuç", olcut(s, kaynakli))] + [
+        (ad, sinir_olcutu(f"{anahtar}|{ad}", veri_x, astuple(ayar))) for ad, veri_x in testler]
+    bolum("Bir varsayım hiç tutmazsa ne olur?",
+          "Uç durum testidir, tahmin değildir. Her satır yalnız tek bir varsayımı değiştirir; etkiler toplanmaz. "
+          "Döviz masrafı ve kur makası için elde veri olmadığından etkisi hesaplanmadı.")
+    st.markdown(
+        f"Üstteki **finansman ihtiyacı ({tl_kisa(ihtiyac_p95)} ₺)** ile aşağıdaki **kalan açık "
+        f"({tl_kisa(kalan_acik)} ₺)** farklı sorulardır. İhtiyaç, hiç kaynak kullanmadan nakdi "
+        f"{tl_kisa(tampon)} ₺ tamponun üzerinde tutmak için gereken paradır. Kalan açık, "
+        + ("limit ve aksiyonlar kullanıldıktan sonra " if kaynakli else "kaynak kullanılmadığında ")
+        + "bakiyenin sıfırın altında kalan en derin kısmıdır. İkisi de senaryoların %95'ini kapsayan değerdir.")
+    tablo(["Durum", "Temerrüt olasılığı", "Kalan açık (sıfıra göre, kötü senaryo)"],
+          [(ad, yuzde(t, 1), f"{tl_kisa(acik)} ₺") for ad, (t, acik) in olcumler], sayisal=(1, 2), temel_ilk=True)
+
+
+# ============================================================
+# Satış düşüşü karşılaştırması (isteğe bağlı)
+# ============================================================
+bolum("Satış tahsilatı düşerse")
+if st.toggle("%10, %20 ve %30 düşüşü karşılaştır", False, key="satis_dususu",
+             help="Yalnız açıkken hesaplanır. Tüm aylarda ve para birimlerinde yeni satış tahsilatı aynı oranda "
+                  "azaltılır; diğer veriler, ayarlar ve senaryo seti aynı kalır."):
+    if not satis_tahmini_var(v, gun):
+        st.info("Bu projeksiyon döneminde sıfırdan büyük satış tahmini yok; düşürülecek tahsilat bulunmuyor.")
+    else:
+        satirlar = [("Temel durum", (temerrut, kalan_acik, kapanis))] + [
+            (f"Satış tahsilatı {yuzde(oran)} düşük",
+             dusus_olcutu(f"{anahtar}|satis-{oran}", veri_x, astuple(ayar)))
+            for oran, veri_x in satis_dususu_testleri(v)]
+        tablo(["Durum", "Temerrüt olasılığı", "Kalan açık (kötü senaryo)", "Dönem sonu nakit (medyan)"],
+              [(ad, yuzde(t, 1), f"{tl_kisa(acik)} ₺", f"{tl_kisa(son)} ₺") for ad, (t, acik, son) in satirlar],
+              sayisal=(1, 2, 3), temel_ilk=True)
+        if eksik_satis_notu:
+            st.caption("Satış tahmini girilmemiş aylar zaten sıfır sayılır; düşüş yalnız girilen tutarlara uygulanır.")
 
 # ============================================================
 # Ayrıntılar
@@ -716,7 +881,7 @@ with t_hafta:
                             line=dict(color=C["text"], width=2), marker=dict(size=8),
                             hovertemplate="<b>Net: %{y:,.0f} ₺</b><extra></extra>"))
     ortak_layout(hf, 480, barmode="relative", bargap=0.3, hovermode="x unified", legend=lejant())
-    hf.update_xaxes(tickformat="%d.%m", hoverformat="Hafta: %d.%m.%Y", nticks=6)
+    hf.update_xaxes(tickformat="%d.%m.%y", hoverformat="Hafta: %d.%m.%Y", nticks=6)
     yigin = np.array(list(haftalik.values()) or [net_hafta])
     para_ekseni(hf, np.minimum(yigin, 0).sum(axis=0).min(), np.maximum(yigin, 0).sum(axis=0).max())
     hf.update_layout(margin=dict(t=20, b=10, l=10, r=10))

@@ -6,6 +6,14 @@ Bir kolon eklemek/değiştirmek için yalnızca burayı düzenleyin.
 from dataclasses import dataclass, field
 
 PARA_BIRIMLERI = ("TRY", "USD", "EUR")
+
+# Maks. Erteleme (Gün) üst sınırı (yaklaşık 10 yıl). Okuyucu ve motor aynı sınırı kullanır.
+MAKS_ERTELEME_GUN = 3650
+
+# Kur ölçek denetimi (ör. 46,25 yerine 4625). Piyasa verisine bakılmaz; yalnız girilen değerler sınanır.
+KUR_UST = 1000.0  # bu değer ve üzeri olağandışı
+KUR_ALT = 0.1     # bu değerin altı olağandışı
+KUR_KAT = 10.0    # USD ve EUR kuru arasında bu kat ve üzeri fark olağandışı
 EVET_HAYIR = ("Evet", "Hayır")
 
 
@@ -87,7 +95,8 @@ SAYFALAR = [
               Kolon("Ödeme Aracı", "liste", False, "Verilen çek ertelenemez kabul edilir.",
                     ("Havale/EFT", "Verilen Çek", "Senet", "DBS", "Kredi Kartı", "Diğer"), "Havale/EFT"),
               Kolon("Maks. Erteleme (Gün)", "gun", False,
-                    "Tedarikçinin vadeden sonra en fazla kaç gün bekleyebileceği.", varsayilan=0),
+                    "Tedarikçinin vadeden sonra en fazla kaç gün bekleyebileceği. 0–3650 arası tam gün.",
+                    varsayilan=0),
               Kolon("Kritik Tedarikçi", "evet_hayir", False,
                     "Evet ise ödeme hiçbir senaryoda ertelenmez (ör. hammadde, enerji).",
                     EVET_HAYIR, "Hayır", 14),
@@ -102,7 +111,7 @@ SAYFALAR = [
               Kolon("Aylık Tutar", "tutar", True, "Bir aylık ödeme tutarı."),
               Kolon("Ödeme Günü", "gun", True, "Ayın kaçıncı günü ödendiği (1–31). 31 → ayın son günü."),
               Kolon("Başlangıç Tarihi", "tarih", False, "Boşsa analiz tarihinden itibaren geçerli."),
-              Kolon("Bitiş Tarihi", "tarih", False, "Boşsa süresiz."),
+              Kolon("Bitiş Tarihi", "tarih", False, "Boşsa süresiz. Başlangıç Tarihi'nden önce olamaz; aynı gün olabilir."),
               Kolon("Artış Tarihi", "tarih", False, "Zam/artışın geçerli olacağı tarih (ör. 01.01.2027)."),
               Kolon("Artış Oranı (%)", "yuzde", False, "Artış tarihinden sonra uygulanacak oran.", varsayilan=0),
           ]),
