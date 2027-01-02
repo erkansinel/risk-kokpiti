@@ -3,14 +3,20 @@
 Monte Carlo yöntemiyle nakit akışı stres testi. Şirketin Excel'deki verisinden binlerce senaryo üretir ve şu soruları cevaplar: nakit ne zaman tükenir, ne kadar ek kaynak gerekir, mevcut limitler ve yönetim aksiyonları yeterli mi?
 
 ## Kurulum ve çalıştırma
-**Windows:** `Risk_Kokpiti_Baslat.bat` dosyasına çift tıklayın. İlk açılışta Python sanal ortamı kurulur (birkaç dakika), sonraki açılışlar hızlıdır. Bilgisayarda Python 3.10+ kurulu olmalıdır.
+**Windows:** `baslat.bat` dosyasına çift tıklayın. Başlatıcı paket kurmaz; `.venv` veya paket eksikse yönergeyi yazar. Sunucu yalnız `127.0.0.1` adresine bağlanır. `ornek_baslat.bat` yalnız sentetik veriyle açar, `dogrula.bat` testleri çalıştırır. Kısa rehber: `HIZLI_BASLANGIC.txt`.
 
 **Elle:**
 ```bash
 pip install -r requirements.txt
-streamlit run app.py
+streamlit run app.py --server.address 127.0.0.1
 ```
-Uygulama önce kendi klasöründeki `Likidite_Sablonu.xlsx` dosyasını açar. Dosya yoksa örnek veriyle başlar; ekrandan başka bir Excel de yüklenebilir.
+Uygulama `C:\Programlarim\montecarlo\montecarlo_veri\Likidite_Sablonu.xlsx` dosyasını açar. Dosya yoksa, okunamıyorsa veya şeması eksikse sonuç gösterilmez; hata ve çözüm yazılır. Örnek veri yalnızca **Sentetik örneği aç** düğmesiyle, **Örnek dosya** yüklenerek ya da `ornek_baslat.bat` ile görünür ve "ÖRNEK VERİ" diye etiketlenir. Başlıktaki logo bu klasördeki `Decisora Logo2jpg.jpg` dosyasından okunur; dosya değiştirilmez, yoksa ad yazıyla gösterilir. Kaynak planındaki "Kullanıldığında" sütunları yalnız kaynağın kullanıldığı senaryoların medyanıdır.
+
+## Ekran
+- **Karar kartı:** alarm (ekranda ne yapılacağı) ile **temerrüt riski** etiketi ayrıdır (%10 ve üzeri Orta, %50 ve üzeri Yüksek). Kartta kritik tarih, gereken tutar, örnek veri ve eksik satış ayı uyarısı yer alır. Veri kaynağı, varsayımlar ve veri notları kartın hemen altındadır.
+- **Özet şeridi:** dört ölçüt; dar ekranda 2×2.
+- **Grafikler:** medyan kalın mavi çizgi, senaryo aralıkları açık mavi, kaynaksız medyan kesikli, kötü senaryo noktalı; sıfır ve tampon çizgileri etiketlidir.
+- Telefon genişliğinde (390 px) geniş tablolar yana kaydırılır, ilk sütun yerinde kalır. Dış font, görsel veya ek paket kullanılmaz.
 
 ## Dosyalar
 | Dosya | Görev |
@@ -25,12 +31,29 @@ Uygulama önce kendi klasöründeki `Likidite_Sablonu.xlsx` dosyasını açar. D
 ## Excel şablonu
 `0_Parametreler`, `1_Banka_ve_Kasa` ve `2_Musteri_Alacaklari` sayfaları zorunludur, diğerleri opsiyoneldir. Turuncu başlıklı kolonlar zorunlu, lacivert başlıklı kolonlar opsiyoneldir. Başlıkların üzerine gelince açıklama görünür. Ayrıntılar şablonun `Talimatlar` sayfasındadır.
 
+## Veri kontrolleri
+- **Sonuç üretilmez:** herhangi bir sayfada hatalı satır (zorunlu alan boş, okunamayan sayı veya tarih, negatif değer, desteklenmeyen para birimi), boş veya okunamayan analiz tarihi, negatif veya okunamayan nakit tamponu ya da kuru eksik döviz kalemi varsa. Ekran sayfayı, satırı, alanı ve düzeltmeyi gösterir. Tamamen boş satırlar ve boş bırakılan isteğe bağlı alanlar hata değildir. Uyarılar hesabı durdurmaz.
+- Tarihler Excel tarih hücresi, GG.AA.YYYY veya YYYY-AA-GG olmalıdır; biçimlenmemiş sayı tarih sayılmaz.
+- Negatif yüzde, sonsuz sayı, 1'den küçük ödeme günü ve -100'den küçük artış oranı da **hata** sayılır.
+- Anlaşılamayan Evet/Hayır değeri "Hayır" kabul edilir ve **uyarı** verir. Tek istisna **Kritik Tedarikçi**: anlaşılamazsa "Evet" sayılır, ödeme ertelenmez.
+- Listeler büyük/küçük harf, Türkçe İ/ı, aksan ve boşluk farkı gözetmeden eşleşir (`VERİLEN ÇEK` = `Verilen Çek`). Tedarikçi sayfasında içinde "çek" geçen ödeme aracı verilen çek sayılır ve ertelenmez.
+- **Ödeme Günü** 1–31 arasında tam sayı olmalıdır; 31, kısa ayda son güne düşer. **Bloke Tutar** bakiyeyi aşarsa **hata** verilir.
+- Metin olarak yazılmış `760,000` veya `1,250,000` gibi tutarlar belirsizdir ve **hata** verir (`760.000`, `760000`, `760,00` okunur). Kur ve yüzde alanlarında virgül ondalıktır.
+- Aynı karşı taraf ve boş olmayan belge numarası alacak veya borç sayfasında tekrarlanırsa satır numaralarıyla **uyarı** verilir; satırlar silinmez.
+- Satış tahmini projeksiyonun bir ayını (başta, arada veya sonda) kapsamıyorsa eksik aylar ana kararın altında yazılır; o aylarda yeni satış sıfırdır. Kontrol ay düzeyindedir, para birimi ayrımı yapmaz.
+- Analiz tarihinden önceki aylara ait satış tahmini hesaba katılmaz (uyarı). Geçmiş tarihli alacak, borç ve çıkışlar ilk günlere yerleştirilir (bilgi).
+
+Ekranda veri notları, **Kritik belirsizlikler** kutusu ve **Bir varsayım hiç tutmazsa ne olur?** tablosu görünür. Tablo uç durum testidir (`motor.sinir_testleri`), tahmin değildir.
+
+## Alarm rengi
+Kırmızı: kaynaklarla temerrüt %50 ve üzeri (kaynaksız modda medyan eksiye düşüyor). Yeşil için kaynaklarla temerrüt %10'un altında olmalı ve finansman ihtiyacı sıfır olmalı (kaynaksız modda temerrüt %5'i geçmemeli ve günlük %5 çizgisi eksiye inmemeli). Diğer durumlar sarı.
+
 ## Modelin varsayımları
-- **Müşteri tahsilatı:** Her fatura kendi ihtimaliyle tahsil edilir. Gecikme süresi, girilen ortalama ve belirsizlik değerine göre senaryodan senaryoya değişir. Kötü bir piyasa senaryosunda bütün müşteriler birlikte daha az ve daha geç öder (piyasa korelasyonu). Aynı segmentteki müşteriler ayrıca birlikte hareket eder. Kısmi tahsilat yoktur: fatura ya tamamen ödenir ya hiç ödenmez.
+- **Müşteri tahsilatı:** Her fatura kendi ihtimaliyle tahsil edilir. Gecikme süresi, girilen ortalama ve belirsizlik değerine göre senaryodan senaryoya değişir. Kötü bir piyasa senaryosunda bütün müşteriler birlikte daha az ve daha geç öder; yeni satış ve kredi yenileme azalır, limit kesilmesi artar (piyasa korelasyonu). Girilen ihtimaller senaryoların tamamındaki ortalamayı korur. Aynı segmentteki müşteriler ayrıca birlikte hareket eder. Kısmi tahsilat yoktur: fatura ya tamamen ödenir ya hiç ödenmez.
 - **Yeni satış:** Aylık tahmin ayın günlerine eşit dağıtılır. Belirsizlik payı piyasa şokuyla birlikte hareket eder.
 - **Tedarikçi:** Varsayılan olarak vadesinde ödenir. İyimser mod seçilirse maksimum erteleme süresinin sonunda ödenir. Kritik tedarikçi ve verilen çek hiçbir zaman ertelenmez.
 - **Kredi ve leasing:** Ödeme planına göre işler. Yenilenebilir krediler belirtilen ihtimalle yenilenir; yenilenince sadece faiz ödenir. Kriz senaryolarında yenilenme ihtimali düşer.
-- **Kur:** USD ve EUR, TL'deki ortak bir değer kaybı yolunu izler. Döviz hesapların TL karşılığı da bu yola göre değişir.
+- **Kur:** USD ve EUR, TL'deki ortak bir değer kaybı yolunu izler. Elde kalan döviz mevduatının TL karşılığı da bu yola göre değişir: döviz ödemeleri önce mevduattan yapılır, TL yetmediğinde döviz bozdurulur. Döviz tahsilatları alındığı gün TL'ye çevrilmiş sayılır.
 - **Kaynak kullanımı:** Bakiye tamponun altına düşünce sırasıyla kullanılır:
   1. Kredi limitleri, en düşük faizliden başlayarak. Kriz senaryolarında limit kesilebilir.
   2. Yönetim aksiyonları, öncelik sırasına göre, gerçekleşme ihtimaliyle ve tek seferde tamamı.

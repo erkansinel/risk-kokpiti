@@ -1,13 +1,15 @@
 """Motor testleri:  python -m pytest -q test_motor.py"""
+import io
 import time
 from datetime import date
 
 import numpy as np
+import openpyxl
 import pandas as pd
 import pytest
 
 import veri as V
-from motor import KAYNAK_KATEGORILERI, Ayarlar, simule_et
+from motor import KAYNAK_KATEGORILERI, Ayarlar, alarm_seviyesi, hata_payi, segment_korelasyonu, simule_et
 from sablon import sablon_olustur
 from sema import SAYFALAR
 
@@ -115,3 +117,62 @@ def test_hiz():
     t0 = time.time()
     simule_et(v, Ayarlar(iterasyon=5000, gun=180))
     assert time.time() - t0 < 10
+
+
+def test_harcanan_doviz_yeniden_degerlenmez():
+    for para in ("TRY", "USD"):  # TL ödeme (döviz bozdurulur) ve döviz ödeme (mevduattan)
+        v = yap(**{"1_Banka_ve_Kasa": kasa(100, "USD"), "9_Diger_Cikislar": [
+            {"Açıklama": "x", "Para Birimi": para, "Tutar": 4000 if para == "TRY" else 100, "Tarih": BAS}]})
+        s = simule_et(v, Ayarlar(iterasyon=200, gun=365, kaynak_kullan=False))
+        assert np.allclose(s.bakiye_ham, 0)
+        assert np.allclose(s.kategori["Döviz Kur Farkı"], 0)
+
+
+def test_kismen_harcanan_dovizde_yalniz_kalan_degerlenir():
+    v = yap(**{"1_Banka_ve_Kasa": kasa(100, "USD"), "9_Diger_Cikislar": [
+        {"Açıklama": "x", "Para Birimi": "USD", "Tutar": 60, "Tarih": BAS}]})
+    s = simule_et(v, Ayarlar(iterasyon=10, gun=366, kur_artis=0.20, kur_oynaklik=0, kaynak_kullan=False))
+    assert np.allclose(s.bakiye_ham[:, -1], 40 * 40 * 1.2)
+
+
+def test_odeme_gunu_sifir_hata_olarak_raporlanir():
+    wb = openpyxl.load_workbook(io.BytesIO(sablon_olustur(ornek=True)))
+    ws = wb["4_Sabit_Giderler"]
+    kolon = [h.value for h in ws[1]].index("Ödeme Günü") + 1
+    ws.cell(2, kolon, 0)
+    b = io.BytesIO()
+    wb.save(b)
+    v = V.oku(b.getvalue())
+    assert any(x.seviye == "hata" and "Ödeme Günü" in x.mesaj for x in v.bulgular)
+    with pytest.raises(ValueError, match="Ödeme Günü"):
+        simule_et(v, Ayarlar(iterasyon=20, gun=60))
+
+
+def test_segment_korelasyonu_siniri():
+    assert segment_korelasyonu(0.8, 0.5) == pytest.approx(0.15)
+    assert segment_korelasyonu(0.3, 0.2) == pytest.approx(0.2)
+
+
+def test_alarm_seviyesi_farkli_gunlerde_acik_veren_senaryolari_gorur():
+    # günlük %5 çizgisi eksiye inmiyor (ilk_* = None) ama senaryo bazlı açık var
+    assert alarm_seviyesi(True, 4, 1000, None, None, None) == "sari"
+    assert alarm_seviyesi(False, 30, 1000, None, None, None) == "sari"
+    assert alarm_seviyesi(True, 0, 0, None, None, None) == "yesil"
+    assert alarm_seviyesi(False, 0, 0, None, None, None) == "yesil"
+    assert alarm_seviyesi(True, 60, 1000, 3, 3, 5) == "kirmizi"
+    assert alarm_seviyesi(False, 60, 1000, 3, 3, 5) == "kirmizi"
+
+
+def test_hata_payi():
+    assert hata_payi(50, 10000) == pytest.approx(0.98)
+    assert hata_payi(0, 500) == 0
+
+
+def test_kaynak_medyani_yalniz_kullanildigi_senaryolardan_gelir():
+    """Kullanılma olasılığı %50'nin altındaki kaynakta "medyan kullanım" koşulludur (tüm senaryolarda 0 olurdu)."""
+    v = V.oku(sablon_olustur(True))
+    s = simule_et(v, Ayarlar(iterasyon=2000, gun=135))
+    r = s.kaynak_raporu.set_index("Kaynak")
+    for ad in ("Atıl CNC tezgâhının satışı", "Bedelli sermaye artırımı"):
+        assert 0 < r.loc[ad, "Kullanılma Olasılığı"] < 50
+        assert r.loc[ad, "Medyan Kullanım"] == r.loc[ad, "Kapasite"] > 0
